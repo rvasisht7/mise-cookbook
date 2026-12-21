@@ -108,7 +108,7 @@ export default function Import() {
           <input className="input grow" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste a link" aria-label="Recipe link" />
           <button className="btn dark" disabled={!ready || !url.trim() || !!busy || !linkImportAvailable()}>Import</button>
         </form>
-        {!linkImportAvailable() && <div className="xs muted">Link import needs the Mise server (see the setup guide). Screenshots and pasted text work now.</div>}
+        {!linkImportAvailable() && <div className="xs muted">Link import needs the Opus server (see the setup guide). Screenshots and pasted text work now.</div>}
       </section>
 
       <section className="card">

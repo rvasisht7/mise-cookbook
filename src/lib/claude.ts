@@ -204,7 +204,7 @@ export function linkImportAvailable(): boolean {
 
 export async function importFromLink(url: string): Promise<Recipe> {
   const backend = getBackend();
-  if (!backend) throw new Error('Importing from a link needs the Mise server. Use screenshots or paste the text instead.');
+  if (!backend) throw new Error('Importing from a link needs the Opus server. Use screenshots or paste the text instead.');
   const page = await backend.invoke<PageResult>('fetch-recipe', { url });
   const parts: string[] = [`Source: ${page.site}`];
   if (page.title) parts.push(`Title: ${page.title}`);

@@ -8,7 +8,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <div className="row" style={{ gap: 12 }}>
         <img src="./icon.svg" alt="" width={52} height={52} style={{ borderRadius: 14 }} />
         <div>
-          <h1 className="h1">Mise</h1>
+          <h1 className="h1">Opus</h1>
           <div className="small muted">Your shared kitchen</div>
         </div>
       </div>

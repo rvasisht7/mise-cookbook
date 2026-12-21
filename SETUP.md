@@ -1,12 +1,12 @@
 # Setting up accounts for two people
 
-This turns Mise from one-phone-only into a shared kitchen: each person signs in on their own phone with the same link. The fridge, grocery list and cookbook are shared. Meals, weight, steps and goals are per person, and each of you can see the other's. Claude runs through your own server, so neither phone holds the API key.
+This turns Opus from one-phone-only into a shared kitchen: each person signs in on their own phone with the same link. The fridge, grocery list and cookbook are shared. Meals, weight, steps and goals are per person, and each of you can see the other's. Claude runs through your own server, so neither phone holds the API key.
 
 Everything below is clicking in websites. It takes about 20 minutes, once. Supabase's free plan is plenty for two people.
 
 ## 1. Create the Supabase project
 1. Go to https://supabase.com, sign up (GitHub sign-in is easiest), and click **New project**.
-2. Name it `mise`, pick a region near you (West US for Phoenix), and set a database password. Save it in your password manager. Mise doesn't need it, but Supabase will ask for it if you ever manage the database directly.
+2. Name it `mise`, pick a region near you (West US for Phoenix), and set a database password. Save it in your password manager. Opus doesn't need it, but Supabase will ask for it if you ever manage the database directly.
 3. Wait about a minute for it to finish setting up.
 
 ## 2. Create the tables
@@ -83,9 +83,9 @@ iPhone can't share straight into a home-screen web app, but a Shortcut can:
 1. Open the Shortcuts app and create a new shortcut.
 2. Add **Receive URLs from Share Sheet**.
 3. Add **Open URLs**, set to `https://rvasisht7.github.io/mise-cookbook/#/import?url=` followed by the *Shortcut Input* variable.
-4. Name it "Add to Mise".
+4. Name it "Add to Opus".
 
-In Instagram: Share → **Add to Mise**, and the import starts on its own. (It opens in Safari, so sign in there once.)
+In Instagram: Share → **Add to Opus**, and the import starts on its own. (It opens in Safari, so sign in there once.)
 
 If a reel won't import from its link (private posts, or the caption has no recipe), use **Screenshots** or **Screen recording** on the Add recipe screen instead.
 

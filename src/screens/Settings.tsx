@@ -34,14 +34,14 @@ export default function Settings() {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `mise-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `opus-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
   };
 
   const importData = async (f: File) => {
     try {
       const data = JSON.parse(await f.text());
-      if (!data?.state) throw new Error('That isn’t a Mise backup file.');
+      if (!data?.state) throw new Error('That isn’t a Opus backup file.');
       data.state.settings = { ...data.state.settings, apiKey: s.settings.apiKey, proxyToken: s.settings.proxyToken };
       localStorage.setItem('mise-v1', JSON.stringify(data));
       window.location.reload();
@@ -63,7 +63,7 @@ export default function Settings() {
             <span className="display" style={{ fontSize: 28, letterSpacing: 3 }}>{s.account.inviteCode}</span>
             <span className="xs muted2">The other person opens this same link, creates an account, picks “Join with a code” and types this in.</span>
             <button className="btn sm dark" style={{ alignSelf: 'flex-start' }} onClick={async () => {
-              const text = `Join my kitchen on Mise: ${window.location.origin}${window.location.pathname}\nInvite code: ${s.account!.inviteCode}`;
+              const text = `Join my kitchen on Opus: ${window.location.origin}${window.location.pathname}\nInvite code: ${s.account!.inviteCode}`;
               try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); setStatus('Invite copied.'); } } catch { /* cancelled */ }
             }}>Share invite</button>
           </div>
@@ -136,11 +136,11 @@ export default function Settings() {
           {!s.account && <button className="btn" onClick={() => fileRef.current?.click()}>Restore backup</button>}
         </div>
         <input ref={fileRef} type="file" accept="application/json" className="sr-only" aria-label="Choose a backup file" onChange={(e) => e.target.files?.[0] && importData(e.target.files[0])} />
-        {!s.account && <button className="btn danger" onClick={() => { if (confirm('Erase everything in Mise on this phone? This can’t be undone unless you exported a backup.')) { localStorage.removeItem('mise-v1'); window.location.reload(); } }}>Erase all data</button>}
+        {!s.account && <button className="btn danger" onClick={() => { if (confirm('Erase everything in Opus on this phone? This can’t be undone unless you exported a backup.')) { localStorage.removeItem('mise-v1'); window.location.reload(); } }}>Erase all data</button>}
       </section>
 
       <section className="card">
-        <h2 className="h2">Put Mise on your home screen</h2>
+        <h2 className="h2">Put Opus on your home screen</h2>
         <div className="small muted" style={{ lineHeight: 1.5 }}>On iPhone: open this page in Safari, tap the Share button, then “Add to Home Screen”. It opens full-screen like a normal app and works offline (the camera features need internet).</div>
       </section>
     </div>

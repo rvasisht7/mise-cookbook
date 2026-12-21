@@ -1,4 +1,4 @@
-# Mise · interactive cookbook
+# Opus · interactive cookbook
 
 A phone-first cookbook that learns what you like, cooks with what you have, and keeps your groceries, macros and weight in one place. It's a web app you add to your iPhone home screen, with no app store.
 
