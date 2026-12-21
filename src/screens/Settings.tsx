@@ -1,7 +1,11 @@
 import { useRef, useState } from 'react';
 import { BackHeader } from '../components/ui';
+import { signOut, syncNow } from '../lib/account';
+import { getBackend } from '../lib/backend';
 import { askClaude } from '../lib/claude';
 import { useStore } from '../lib/store';
+
+const STATUS: Record<string, string> = { synced: 'Up to date', saving: 'Saving…', connecting: 'Connecting…', offline: 'Offline: changes are saved on this phone and will sync', error: 'Sync problem', local: 'This phone only' };
 
 export default function Settings() {
   const s = useStore();
@@ -48,6 +52,40 @@ export default function Settings() {
     <div className="screen no-tabs">
       <BackHeader title="Settings" />
 
+      {s.account && (
+        <section className="card">
+          <div className="between"><h2 className="h2">{s.account.householdName}</h2><span className="xs" style={{ fontWeight: 600, color: s.syncStatus === 'offline' ? 'var(--amber-ink)' : 'var(--green)' }}>{STATUS[s.syncStatus]}</span></div>
+          <div className="col" style={{ gap: 6 }}>
+            {s.members.map((m) => <div key={m.userId} className="between small"><span>{m.name}{m.userId === s.account!.userId ? ' (you)' : ''}</span></div>)}
+          </div>
+          <div className="banner green">
+            <span className="xs" style={{ fontWeight: 600 }}>Invite code</span>
+            <span className="display" style={{ fontSize: 28, letterSpacing: 3 }}>{s.account.inviteCode}</span>
+            <span className="xs muted2">The other person opens this same link, creates an account, picks “Join with a code” and types this in.</span>
+            <button className="btn sm dark" style={{ alignSelf: 'flex-start' }} onClick={async () => {
+              const text = `Join my kitchen on Mise: ${window.location.origin}${window.location.pathname}\nInvite code: ${s.account!.inviteCode}`;
+              try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); setStatus('Invite copied.'); } } catch { /* cancelled */ }
+            }}>Share invite</button>
+          </div>
+          <div className="xs muted">Signed in as {s.account.email}</div>
+          <div className="row">
+            <button className="btn grow" onClick={() => syncNow()}>Sync now</button>
+            <button className="btn grow danger" onClick={async () => { await signOut(); window.location.reload(); }}>Sign out</button>
+          </div>
+        </section>
+      )}
+
+      {getBackend() ? (
+        <section className="card">
+          <h2 className="h2">Claude connection</h2>
+          <div className="small muted" style={{ lineHeight: 1.5 }}>Camera checks, scans and recipe import go through your kitchen’s server, which holds the API key. Nothing to set up on this phone.</div>
+          <label className="field">Model (shared by everyone in the kitchen)
+            <input className="input" value={st.model} onChange={(e) => setSt({ ...st, model: e.target.value.trim() })} />
+          </label>
+          <button className="btn" onClick={test}>Test connection</button>
+          {status && <div className="small" style={{ color: status.startsWith('Connected') || status.startsWith('Invite') ? 'var(--green)' : status === 'Testing…' ? 'var(--muted)' : 'var(--red-ink)' }}>{status}</div>}
+        </section>
+      ) : (
       <section className="card">
         <h2 className="h2">Claude connection</h2>
         <div className="small muted" style={{ lineHeight: 1.5 }}>Powers the camera checks, receipt and grocery scans, recipe import and meal estimates. Create a key at console.anthropic.com. Usage is billed to your Anthropic account.</div>
@@ -71,6 +109,7 @@ export default function Settings() {
         </div>
         {status && <div className="small" style={{ color: status.startsWith('Connected') ? 'var(--green)' : status === 'Testing…' ? 'var(--muted)' : 'var(--red-ink)' }}>{status}</div>}
       </section>
+      )}
 
       <section className="card">
         <h2 className="h2">Shopping</h2>
@@ -91,13 +130,13 @@ export default function Settings() {
 
       <section className="card">
         <h2 className="h2">Your data</h2>
-        <div className="small muted">Everything lives on this phone. Back it up now and then, especially before clearing your browser data.</div>
+        <div className="small muted">{s.account ? 'Your kitchen is saved on your server and on this phone. A backup file is still handy before big changes.' : 'Everything lives on this phone. Back it up now and then, especially before clearing your browser data.'}</div>
         <div className="grid2">
           <button className="btn" onClick={exportData}>Export backup</button>
-          <button className="btn" onClick={() => fileRef.current?.click()}>Restore backup</button>
+          {!s.account && <button className="btn" onClick={() => fileRef.current?.click()}>Restore backup</button>}
         </div>
         <input ref={fileRef} type="file" accept="application/json" className="sr-only" aria-label="Choose a backup file" onChange={(e) => e.target.files?.[0] && importData(e.target.files[0])} />
-        <button className="btn danger" onClick={() => { if (confirm('Erase everything in Mise on this phone? This can’t be undone unless you exported a backup.')) { localStorage.removeItem('mise-v1'); window.location.reload(); } }}>Erase all data</button>
+        {!s.account && <button className="btn danger" onClick={() => { if (confirm('Erase everything in Mise on this phone? This can’t be undone unless you exported a backup.')) { localStorage.removeItem('mise-v1'); window.location.reload(); } }}>Erase all data</button>}
       </section>
 
       <section className="card">

@@ -99,6 +99,7 @@ export interface InventoryItem {
 
 export interface GroceryItem {
   id: string;
+  addedAt?: number;
   key?: string;
   name: string;
   amount: number;
@@ -108,6 +109,7 @@ export interface GroceryItem {
 }
 
 export interface PricePoint {
+  id: string;
   key?: string;
   name: string;
   store: string;
@@ -123,9 +125,40 @@ export interface Person {
   allergies: Allergen[];
   /** free text: ingredient names, tags like "pork", cuisines */
   avoid: string[];
-  active: boolean;
+  /** set when this profile belongs to an account in the household ('local' when there are no accounts) */
+  memberId?: string;
+  /** derived on this device: true when memberId is the signed-in user. Never synced. */
   isMe?: boolean;
+  /** derived on this device from your cookingFor list. Never synced. */
+  active?: boolean;
 }
+
+export interface Rating { rating?: number; note?: string; at: number }
+
+export interface Member { userId: string; name: string }
+
+export interface Account {
+  userId: string;
+  email: string;
+  householdId: string;
+  householdName: string;
+  inviteCode: string;
+  displayName: string;
+}
+
+/** What you can see of another household member. Read-only. */
+export interface PartnerData {
+  name: string;
+  meals: MealLog[];
+  weights: { date: string; lb: number }[];
+  activities: ActivityLog[];
+  ratings: Record<string, Rating>;
+  steps: Record<string, number>;
+  saved: string[];
+  goals?: Goals;
+}
+
+export type SyncStatus = 'local' | 'connecting' | 'synced' | 'saving' | 'offline' | 'error';
 
 export interface MealLog {
   id: string;

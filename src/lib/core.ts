@@ -195,7 +195,7 @@ export function mergeGrocery(list: GroceryItem[], add: Omit<GroceryItem, 'id' | 
     if (ex) {
       ex.amount = a.key ? Math.max(ex.amount, a.amount) : ex.amount + a.amount;
       for (const r of a.forRecipes) if (!ex.forRecipes.includes(r)) ex.forRecipes.push(r);
-    } else next.push({ ...a, id: uid(), checked: false });
+    } else next.push({ ...a, id: uid(), checked: false, addedAt: Date.now() });
   }
   return next;
 }
@@ -275,7 +275,7 @@ export function scoreRecipe(r: Recipe, s: ScoreInput): Scored {
   const score = w.taste * taste + w.fridge * fridge + w.cost * costScore + w.ease * ease + w.goal * goal;
 
   const reasons: string[] = [];
-  if (taste > 0.25) reasons.push(`You’ve liked ${r.cuisine} dishes`);
+  if (taste > 0.25) reasons.push(tasteReason(s.taste, r));
   if (match.need > 0 && match.ratio >= 0.6) reasons.push(`uses ${match.have} of ${match.need} things you have`);
   if (proteinNeed > 0.2 && proteinDensity > 0.28) reasons.push(`helps close today’s protein gap`);
   if (cost < 1.75) reasons.push('cheap');
@@ -283,6 +283,19 @@ export function scoreRecipe(r: Recipe, s: ScoreInput): Scored {
   const why = reasons.length ? capitalize(reasons.slice(0, 2).join(', ')) + '.' : r.blurb ?? '';
 
   return { recipe: r, score, macros, cost, match, why };
+}
+
+const TAG_WORDS: Record<string, string> = { poultry: 'chicken and turkey', beef: 'beef', pork: 'pork', seafood: 'seafood', fish: 'fish', shellfish: 'shellfish', meat: 'meaty' };
+
+/** Names the strongest thing you've liked that this dish has, e.g. "You like dishes with chicken thighs". */
+export function tasteReason(w: TasteWeights, r: Recipe): string {
+  const top = features(r).map((f) => ({ f, v: w[f] ?? 0 })).sort((a, b) => b.v - a.v)[0];
+  if (!top || top.v <= 0) return 'Close to dishes you’ve liked';
+  const [type, value] = top.f.split(':');
+  if (type === 'cuisine') return `You’ve liked ${value} dishes`;
+  if (type === 'ing') return `You like dishes with ${(INGREDIENTS[value]?.name ?? value).replace(/\s*\(.*\)$/, '').toLowerCase()}`;
+  if (type === 'tag') return `You like ${TAG_WORDS[value] ?? value} dishes`;
+  return `You’ve liked ${value.toLowerCase()}`;
 }
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

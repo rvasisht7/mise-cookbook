@@ -1,35 +1,49 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Icon, Thumb, useToast } from '../components/ui';
+import { Icon, Stars, Thumb, useToast } from '../components/ui';
 import { norm, recipeMacros } from '../lib/core';
-import { allRecipes, findRecipe, useStore } from '../lib/store';
+import { allRecipes, cuisinesOf, findRecipe, ratingSummary, useStore } from '../lib/store';
 import { COURSES, type Recipe } from '../types';
 
-type Tab = 'saved' | 'cooked' | 'mine' | 'all';
+type Tab = 'saved' | 'cooked' | 'top' | 'mine' | 'all';
+const TABS: { id: Tab; label: string; blurb: string }[] = [
+  { id: 'saved', label: 'Saved', blurb: 'Dishes you swiped right on and haven’t made yet.' },
+  { id: 'top', label: 'Top rated', blurb: 'Everything either of you has rated, best first.' },
+  { id: 'cooked', label: 'Cooked', blurb: 'What’s been made in this kitchen, most recent first.' },
+  { id: 'mine', label: 'Our recipes', blurb: 'Recipes you imported or wrote.' },
+  { id: 'all', label: 'All', blurb: 'Every recipe in the app.' }
+];
 
 export default function Cookbook() {
   const s = useStore();
   const [tab, setTab] = useState<Tab>(s.saved.length ? 'saved' : 'all');
   const [q, setQ] = useState('');
+  const [cuisine, setCuisine] = useState('');
+  const [course, setCourse] = useState('');
   const [toast, setToast] = useToast();
+  const partnerList = Object.entries(s.partners);
 
-  const lists: Record<Tab, Recipe[]> = useMemo(() => ({
-    saved: s.saved.map(findRecipe).filter(Boolean) as Recipe[],
-    cooked: Object.entries(s.cooked).sort((a, b) => b[1].last - a[1].last).map(([id]) => findRecipe(id)).filter(Boolean) as Recipe[],
-    mine: s.myRecipes,
-    all: allRecipes(s)
-  }), [s]);
+  const lists: Record<Tab, Recipe[]> = useMemo(() => {
+    const rated = allRecipes(s)
+      .map((r) => ({ r, sum: ratingSummary(s, r.id) }))
+      .filter((x) => x.sum.count > 0)
+      .sort((a, b) => (b.sum.avg ?? 0) - (a.sum.avg ?? 0) || b.sum.count - a.sum.count || a.r.name.localeCompare(b.r.name))
+      .map((x) => x.r);
+    return {
+      saved: s.saved.map(findRecipe).filter(Boolean) as Recipe[],
+      cooked: Object.entries(s.cooked).sort((a, b) => b[1].last - a[1].last).map(([id]) => findRecipe(id)).filter(Boolean) as Recipe[],
+      top: rated,
+      mine: s.myRecipes,
+      all: allRecipes(s)
+    };
+  }, [s]);
 
   const n = norm(q);
-  const shown = lists[tab].filter((r) => !n || norm(`${r.name} ${r.cuisine} ${r.ingredients.map((i) => i.text).join(' ')} ${s.cooked[r.id]?.note ?? ''}`).includes(n));
-  const counts = COURSES.map((c) => ({ c, n: lists[tab].filter((r) => r.course === c).length }));
-
-  const blurb: Record<Tab, string> = {
-    saved: 'Dishes you swiped right on and haven’t made yet.',
-    cooked: 'What you’ve made, with your rating and notes.',
-    mine: 'Recipes you wrote or imported.',
-    all: 'Every recipe in the app.'
-  };
+  const inTab = lists[tab];
+  const shown = inTab.filter((r) =>
+    (!cuisine || r.cuisine === cuisine) && (!course || r.course === course) &&
+    (!n || norm(`${r.name} ${r.cuisine} ${r.ingredients.map((i) => i.text).join(' ')} ${s.ratings[r.id]?.note ?? ''}`).includes(n)));
+  const cuisines = cuisinesOf(inTab);
 
   return (
     <div className="screen">
@@ -42,40 +56,63 @@ export default function Cookbook() {
         <span className="sr-only">Search your cookbook</span>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search dishes, ingredients, notes" style={{ border: 'none', outline: 'none', flex: 1, background: 'transparent' }} />
       </label>
-      <div className="seg">
-        {(['saved', 'cooked', 'mine', 'all'] as Tab[]).map((t) => (
-          <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'saved' ? 'Saved' : t === 'cooked' ? 'Cooked' : t === 'mine' ? 'Mine' : 'All'} {lists[t].length}</button>
+      <div className="chips">
+        {TABS.map((t) => (
+          <button key={t.id} className={`chip ${tab === t.id ? 'on' : ''}`} onClick={() => { setTab(t.id); setCuisine(''); }}>
+            {t.id === 'top' && <Icon name="star" size={14} fill={tab === t.id ? '#F2B544' : 'none'} color={tab === t.id ? '#F2B544' : 'currentColor'} />}
+            {t.label} <span style={{ opacity: 0.65 }}>{lists[t.id].length}</span>
+          </button>
         ))}
       </div>
-      <div className="grid4" style={{ gridTemplateColumns: 'repeat(5, minmax(0,1fr))', gap: 6 }}>
-        {counts.map(({ c, n: count }) => (
-          <div key={c} style={{ background: '#fff', borderRadius: 14, padding: '8px 2px', textAlign: 'center' }}>
-            <b style={{ fontSize: 17 }}>{count}</b><div style={{ fontSize: 10.5 }} className="muted">{c}</div>
-          </div>
-        ))}
+      <div className="grid2">
+        <label className="field"><span className="sr-only">Cuisine</span>
+          <select className="input" value={cuisine} onChange={(e) => setCuisine(e.target.value)} style={{ height: 40 }}>
+            <option value="">All cuisines</option>
+            {cuisines.map((c) => <option key={c} value={c}>{c} ({inTab.filter((r) => r.cuisine === c).length})</option>)}
+          </select>
+        </label>
+        <label className="field"><span className="sr-only">Course</span>
+          <select className="input" value={course} onChange={(e) => setCourse(e.target.value)} style={{ height: 40 }}>
+            <option value="">All courses</option>
+            {COURSES.map((c) => <option key={c} value={c}>{c} ({inTab.filter((r) => r.course === c).length})</option>)}
+          </select>
+        </label>
       </div>
-      <div className="small muted">{blurb[tab]}</div>
+      <div className="small muted">{TABS.find((t) => t.id === tab)!.blurb}</div>
 
       {shown.length === 0 ? (
         <div className="card empty">
-          {tab === 'saved' ? <><b style={{ color: 'var(--ink)' }}>Nothing saved yet</b><span className="small">Swipe right on dishes in Discover and they land here.</span><Link to="/" className="btn sm dark">Go to Discover</Link></>
-            : tab === 'cooked' ? <><b style={{ color: 'var(--ink)' }}>You haven’t cooked anything yet</b><span className="small">Finish a recipe in cook mode to rate it and track it.</span></>
-              : tab === 'mine' ? <><b style={{ color: 'var(--ink)' }}>No recipes of your own yet</b><span className="small">Paste a recipe from a website, a family recipe, or your own notes.</span><Link to="/import" className="btn sm dark">Add a recipe</Link></>
-                : <span className="small">No matches.</span>}
+          {cuisine || course || n ? <span className="small">Nothing matches. Try clearing the filters.</span>
+            : tab === 'saved' ? <><b style={{ color: 'var(--ink)' }}>Nothing saved yet</b><span className="small">Swipe right on dishes in Discover and they land here.</span><Link to="/" className="btn sm dark">Go to Discover</Link></>
+              : tab === 'top' ? <><b style={{ color: 'var(--ink)' }}>No ratings yet</b><span className="small">Rate a dish when you finish cooking it, or from its recipe page.</span></>
+                : tab === 'cooked' ? <><b style={{ color: 'var(--ink)' }}>Nothing cooked yet</b><span className="small">Finish a recipe in cook mode to see it here.</span></>
+                  : tab === 'mine' ? <><b style={{ color: 'var(--ink)' }}>No recipes of your own yet</b><span className="small">Paste a link, an Instagram reel or your own notes.</span><Link to="/import" className="btn sm dark">Add a recipe</Link></>
+                    : <span className="small">No matches.</span>}
         </div>
       ) : (
         <div className="col">
-          {shown.map((r) => {
+          {shown.map((r, idx) => {
             const c = s.cooked[r.id];
+            const sum = ratingSummary(s, r.id);
             const m = recipeMacros(r);
+            const alsoLiked = partnerList.filter(([, p]) => p.saved.includes(r.id)).map(([, p]) => p.name);
             return (
               <div key={r.id} className="row" style={{ background: '#fff', borderRadius: 16, padding: 10 }}>
+                {tab === 'top' && <b className="display" style={{ width: 22, textAlign: 'center', color: 'var(--muted)' }}>{idx + 1}</b>}
                 <Link to={`/recipe/${r.id}`} className="row grow" style={{ textDecoration: 'none' }}>
                   <Thumb color={r.color} name={r.name} />
                   <div className="grow">
                     <div style={{ fontWeight: 600, fontSize: 15 }}>{r.name}</div>
-                    <div className="xs muted">{c ? `Cooked ${c.count}×${c.rating ? ` · rated ${c.rating}/5` : ''}` : `${r.cuisine} · ${r.timeMin} min · ${m.kcal} kcal`}</div>
-                    {c?.note ? <div className="xs" style={{ color: 'var(--blue)' }}>Your note: {c.note}</div> : r.source !== 'starter' ? <div className="xs" style={{ color: 'var(--blue)' }}>{r.source === 'imported' ? 'Imported' : 'Your recipe'}</div> : null}
+                    <div className="xs muted">{r.cuisine} · {c ? `cooked ${c.count}×` : `${r.timeMin} min · ${m.kcal} kcal`}</div>
+                    {sum.count > 0 && (
+                      <>
+                        <div className="row xs" style={{ gap: 6, marginTop: 3 }}><Stars value={sum.avg ?? 0} size={13} /><b>{sum.avg!.toFixed(1)}</b>{sum.count > 1 && <span className="muted">avg</span>}</div>
+                        <div className="xs muted">{[sum.mine ? `You ★${sum.mine}` : null, ...sum.others.map((o) => `${o.name} ★${o.rating}`)].filter(Boolean).join(' · ')}</div>
+                      </>
+                    )}
+                    {s.ratings[r.id]?.note ? <div className="xs" style={{ color: 'var(--blue)' }}>Your note: {s.ratings[r.id]!.note}</div>
+                      : alsoLiked.length ? <div className="xs" style={{ color: 'var(--green-ink)' }}>♥ {alsoLiked.join(', ')} liked this too</div>
+                        : r.source !== 'starter' ? <div className="xs" style={{ color: 'var(--blue)' }}>{r.source === 'ai' ? 'Written by Claude from a post' : 'Imported'}</div> : null}
                   </div>
                 </Link>
                 <button className="btn sm" aria-label={`Plan ${r.name}: add missing ingredients to grocery list`} onClick={() => { const added = s.planRecipe(r); setToast(added ? `${added} item${added === 1 ? '' : 's'} added to Grocery` : 'You have everything for this'); }}>

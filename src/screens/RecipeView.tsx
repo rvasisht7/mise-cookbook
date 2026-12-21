@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { AiSetupNote, BackHeader, Icon, MacroGrid, PhotoButton, Sheet, useToast } from '../components/ui';
+import { AiSetupNote, BackHeader, Icon, MacroGrid, PhotoButton, Sheet, StarInput, Stars, useToast } from '../components/ui';
 import { INGREDIENTS } from '../data/ingredients';
 import { TECHNIQUES } from '../data/techniques';
 import { aiReady, checkStep, type StepCheck } from '../lib/claude';
 import { fridgeMatch, inventoryAmount, money, recipeAllergens, recipeCostPerServing, recipeMacros } from '../lib/core';
-import { findRecipe, useStore } from '../lib/store';
+import { findRecipe, ratingSummary, useStore } from '../lib/store';
 import { ALLERGENS, type Recipe } from '../types';
 
 export default function RecipeView() {
@@ -49,9 +49,11 @@ function RecipeInner({ recipe }: { recipe: Recipe }) {
         {allergens.length > 0 && (
           <div className="xs" style={{ color: 'var(--amber-ink)', fontWeight: 600 }}>Contains: {allergens.map((a) => ALLERGENS.find((x) => x.code === a)?.label).join(', ')}</div>
         )}
-        {cooked && <div className="xs muted">Cooked {cooked.count}×{cooked.rating ? ` · rated ${cooked.rating}/5` : ''}{cooked.note ? ` · “${cooked.note}”` : ''}</div>}
-        {recipe.source !== 'starter' && <div className="xs muted">{recipe.source === 'imported' ? 'Imported recipe' : 'Your recipe'}{recipe.sourceNote ? ` · ${recipe.sourceNote}` : ''} · nutrition for unmatched ingredients is an AI estimate</div>}
+        {cooked && <div className="xs muted">Cooked {cooked.count}× in this kitchen · last {new Date(cooked.last).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</div>}
+        {recipe.source !== 'starter' && <div className="xs muted" style={{ wordBreak: 'break-word' }}>{recipe.source === 'ai' ? 'Written by Claude from a post' : 'Imported recipe'}{recipe.sourceNote ? ` · ${recipe.sourceNote}` : ''} · nutrition for unmatched ingredients is an AI estimate</div>}
       </div>
+
+      <RatingCard recipe={recipe} />
 
       <div className="card">
         <div className="between">
@@ -88,6 +90,34 @@ function RecipeInner({ recipe }: { recipe: Recipe }) {
         <button className="btn primary" onClick={() => setCooking(true)}>Start cooking</button>
       </div>
       {toast}
+    </div>
+  );
+}
+
+function RatingCard({ recipe }: { recipe: Recipe }) {
+  const s = useStore();
+  const sum = ratingSummary(s, recipe.id);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [note, setNote] = useState(s.ratings[recipe.id]?.note ?? '');
+  return (
+    <div className="card">
+      <div className="between">
+        <h2 className="h2">Your rating</h2>
+        {sum.count > 1 && <span className="row small" style={{ gap: 6 }}><Stars value={sum.avg!} size={14} /><b>{sum.avg!.toFixed(1)}</b><span className="muted">avg</span></span>}
+      </div>
+      <StarInput value={sum.mine} onChange={(n) => s.rate(recipe.id, n)} size={26} />
+      {sum.others.map((o) => (
+        <div key={o.id} className="row small" style={{ gap: 8 }}>
+          <span className="muted2" style={{ minWidth: 70 }}>{o.name}</span><Stars value={o.rating!} size={15} />
+          {s.partners[o.id]?.ratings[recipe.id]?.note && <span className="xs muted">“{s.partners[o.id].ratings[recipe.id].note}”</span>}
+        </div>
+      ))}
+      {noteOpen || s.ratings[recipe.id]?.note ? (
+        <form className="row" onSubmit={(e) => { e.preventDefault(); s.rate(recipe.id, undefined, note.trim()); setNoteOpen(false); }}>
+          <input className="input grow" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for next time" aria-label="Your note" />
+          <button className="btn">Save</button>
+        </form>
+      ) : <button className="btn ghost small" style={{ alignSelf: 'flex-start' }} onClick={() => setNoteOpen(true)}>+ Add a note</button>}
     </div>
   );
 }

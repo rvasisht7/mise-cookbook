@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { BackHeader, Icon } from '../components/ui';
+import { BackHeader, StarInput } from '../components/ui';
 import { INGREDIENTS, formatAmount } from '../data/ingredients';
 import { deductRecipe, recipeMacros, roundMacros, scaleMacros } from '../lib/core';
 import { findRecipe, useStore } from '../lib/store';
@@ -12,8 +12,8 @@ export default function Cooked() {
   const nav = useNavigate();
   const [batches, setBatches] = useState(1);
   const [ate, setAte] = useState(1);
-  const [rating, setRating] = useState(0);
-  const [note, setNote] = useState(s.cooked[id ?? '']?.note ?? '');
+  const [rating, setRating] = useState(useStore.getState().ratings[id ?? '']?.rating ?? 0);
+  const [note, setNote] = useState(s.ratings[id ?? '']?.note ?? '');
 
   const preview = useMemo(() => (recipe ? deductRecipe(s.inventory, recipe, batches) : null), [recipe, s.inventory, batches]);
   if (!recipe || !preview) return <div className="screen"><BackHeader title="Recipe not found" /></div>;
@@ -67,21 +67,15 @@ export default function Cooked() {
 
       <div className="card">
         <h2 className="h2">How was it?</h2>
-        <div className="row" style={{ gap: 8 }}>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button key={n} className="icon-btn" style={{ borderRadius: 12, width: 48, height: 48 }} aria-label={`${n} star${n > 1 ? 's' : ''}`} aria-pressed={rating >= n} onClick={() => setRating(n)}>
-              <Icon name="star" size={24} stroke={1.8} color="var(--amber)" fill={n <= rating ? '#F2B544' : 'none'} />
-            </button>
-          ))}
-        </div>
+        <StarInput value={rating} onChange={setRating} />
         <label className="field">Note for next time
           <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. more garlic, less vinegar" />
         </label>
-        <div className="xs muted">Ratings teach Discover more than swipes do.</div>
+        <div className="xs muted">Your rating is yours; the other person rates separately. Ratings teach your Discover more than swipes do.</div>
       </div>
 
       <div className="bottom-bar">
-        <button className="btn primary" onClick={save}>Save to Track and Cookbook</button>
+        <button className="btn primary" onClick={save}>Save</button>
       </div>
     </div>
   );

@@ -19,14 +19,21 @@ export default function Tracker() {
   const nav = useNavigate();
   const [date, setDate] = useState(todayStr());
   const [sheet, setSheet] = useState<'meal' | 'weight' | 'steps' | 'activity' | 'goals' | null>(null);
+  const [viewing, setViewing] = useState<string>('me');
+  const partner = viewing === 'me' ? null : s.partners[viewing];
+  const ro = !!partner; // the other person's data is view-only
+  const src = partner
+    ? { meals: partner.meals, goals: partner.goals ?? s.goals, activities: partner.activities, steps: partner.steps, weights: partner.weights }
+    : { meals: s.meals, goals: s.goals, activities: s.activities, steps: s.steps, weights: s.weights };
+  const partnerIds = Object.keys(s.partners);
 
-  const meals = s.meals.filter((m) => m.date === date);
+  const meals = src.meals.filter((m) => m.date === date);
   const eaten = roundMacros(meals.reduce((a, m) => addMacros(a, m.macros), ZERO));
-  const g = s.goals;
-  const acts = s.activities.filter((a) => a.date === date);
-  const steps = s.steps[date] ?? 0;
+  const g = src.goals;
+  const acts = src.activities.filter((a) => a.date === date);
+  const steps = src.steps[date] ?? 0;
   const burned = Math.round(acts.reduce((a, x) => a + (x.kcal ?? 0), 0) + steps * 0.04);
-  const weights = [...s.weights].sort((a, b) => a.date.localeCompare(b.date));
+  const weights = [...src.weights].sort((a, b) => a.date.localeCompare(b.date));
   const latest = weights[weights.length - 1];
   const monthAgo = weights.find((w) => w.date >= shift(todayStr(), -30));
   const proteinGap = g.p - eaten.p;
@@ -42,8 +49,16 @@ export default function Tracker() {
           </div>
           <h1 className="h1">{label(date)}</h1>
         </div>
-        <button className="btn sm" onClick={() => setSheet('goals')}>Edit goals</button>
+        {!ro && <button className="btn sm" onClick={() => setSheet('goals')}>Edit goals</button>}
       </div>
+
+      {partnerIds.length > 0 && (
+        <div className="seg">
+          <button className={viewing === 'me' ? 'on' : ''} onClick={() => setViewing('me')}>You</button>
+          {partnerIds.map((id) => <button key={id} className={viewing === id ? 'on' : ''} onClick={() => setViewing(id)}>{s.partners[id].name}</button>)}
+        </div>
+      )}
+      {ro && <div className="xs muted" style={{ marginTop: -6 }}>Viewing {partner!.name}’s day against their goals. Only they can change it.</div>}
 
       <div className="card">
         <div className="between" style={{ alignItems: 'baseline' }}>
@@ -59,7 +74,7 @@ export default function Tracker() {
         ))}
       </div>
 
-      {date === todayStr() && proteinGap > 15 && (
+      {!ro && date === todayStr() && proteinGap > 15 && (
         <button className="banner dark" style={{ border: 'none', textAlign: 'left', flexDirection: 'row', alignItems: 'center' }} onClick={() => { s.set({ mode: 'protein', course: 'All' }); nav('/'); }}>
           <span className="grow"><span className="xs" style={{ color: '#9FD8B8', fontWeight: 600 }}>Close the gap</span><br /><span className="small">You’re {proteinGap} g short on protein. See dishes that fit what’s left of your day.</span></span>
           <Icon name="next" color="#fff" />
@@ -67,7 +82,7 @@ export default function Tracker() {
       )}
 
       <div className="card">
-        <div className="between"><h2 className="h2">Weight</h2><button className="btn sm" onClick={() => setSheet('weight')}>+ Log weight</button></div>
+        <div className="between"><h2 className="h2">Weight</h2>{!ro && <button className="btn sm" onClick={() => setSheet('weight')}>+ Log weight</button>}</div>
         {latest ? (
           <>
             <div className="row" style={{ alignItems: 'baseline' }}>
@@ -81,11 +96,11 @@ export default function Tracker() {
       </div>
 
       <div className="grid2">
-        <button className="card" style={{ border: 'none', textAlign: 'left', gap: 8 }} onClick={() => setSheet('steps')}>
+        <button className="card" style={{ border: 'none', textAlign: 'left', gap: 8 }} disabled={ro} onClick={() => setSheet('steps')}>
           <span className="small muted" style={{ fontWeight: 600 }}>Steps</span>
           <span className="display" style={{ fontSize: 26 }}>{steps.toLocaleString()}</span>
           <Bar pct={(steps / g.steps) * 100} />
-          <span className="xs muted">Goal {g.steps.toLocaleString()} · tap to update</span>
+          <span className="xs muted">Goal {g.steps.toLocaleString()}{ro ? '' : ' · tap to update'}</span>
         </button>
         <div className="card" style={{ gap: 8 }}>
           <span className="small muted" style={{ fontWeight: 600 }}>Burned</span>
@@ -95,23 +110,23 @@ export default function Tracker() {
       </div>
 
       <div className="card">
-        <div className="between"><h2 className="h2">Activities</h2><button className="btn sm" onClick={() => setSheet('activity')}>+ Add activity</button></div>
+        <div className="between"><h2 className="h2">Activities</h2>{!ro && <button className="btn sm" onClick={() => setSheet('activity')}>+ Add activity</button>}</div>
         {acts.length === 0 && <div className="small muted">Nothing logged.</div>}
         {acts.map((a) => (
           <div key={a.id} className="between small">
             <span><b>{a.name}</b>{a.kcal ? <span className="muted"> · {a.kcal} kcal</span> : null}</span>
-            <span className="row muted2">{a.minutes} min<button className="icon-btn" style={{ width: 28, height: 28, border: 'none' }} aria-label={`Delete ${a.name}`} onClick={() => s.set({ activities: s.activities.filter((x) => x.id !== a.id) })}><Icon name="x" size={14} /></button></span>
+            <span className="row muted2">{a.minutes} min{!ro && <button className="icon-btn" style={{ width: 28, height: 28, border: 'none' }} aria-label={`Delete ${a.name}`} onClick={() => s.set({ activities: s.activities.filter((x) => x.id !== a.id) })}><Icon name="x" size={14} /></button>}</span>
           </div>
         ))}
       </div>
 
       <div className="card">
-        <div className="between"><h2 className="h2">Meals</h2><button className="btn sm primary" onClick={() => setSheet('meal')}>+ Log meal</button></div>
-        {meals.length === 0 && <div className="small muted">Nothing logged. Finishing a recipe in cook mode logs it for you.</div>}
+        <div className="between"><h2 className="h2">Meals</h2>{!ro && <button className="btn sm primary" onClick={() => setSheet('meal')}>+ Log meal</button>}</div>
+        {meals.length === 0 && <div className="small muted">{ro ? 'Nothing logged yet.' : 'Nothing logged. Finishing a recipe in cook mode logs it for you.'}</div>}
         {meals.map((m) => (
           <div key={m.id} className="between small">
             <span className="grow">{m.name}{m.servings !== 1 ? ` ×${m.servings}` : ''}{m.estimated ? <span className="muted"> (estimate)</span> : null}<br /><span className="xs muted">{Math.round(m.macros.p)}p · {Math.round(m.macros.c)}c · {Math.round(m.macros.f)}f</span></span>
-            <span className="row">{Math.round(m.macros.kcal)}<button className="icon-btn" style={{ width: 28, height: 28, border: 'none' }} aria-label={`Delete ${m.name}`} onClick={() => s.removeMeal(m.id)}><Icon name="x" size={14} /></button></span>
+            <span className="row">{Math.round(m.macros.kcal)}{!ro && <button className="icon-btn" style={{ width: 28, height: 28, border: 'none' }} aria-label={`Delete ${m.name}`} onClick={() => s.removeMeal(m.id)}><Icon name="x" size={14} /></button>}</span>
           </div>
         ))}
       </div>

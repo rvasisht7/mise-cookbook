@@ -1,9 +1,10 @@
-import { create } from 'zustand';
+import { create, type StateCreator } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { buyAmount, INGREDIENTS } from '../data/ingredients';
 import { STARTER_RECIPES } from '../data/recipes';
 import type {
-  ActivityLog, Course, GroceryItem, Goals, InventoryItem, Location, MealLog, Person, PricePoint, Recipe, Settings, SortMode
+  Account, ActivityLog, Course, GroceryItem, Goals, InventoryItem, Location, MealLog, Member, PartnerData, Person, PricePoint,
+  Rating, Recipe, Settings, SortMode, SyncStatus
 } from '../types';
 import { DAY, deductRecipe, learn, mergeGrocery, shoppingFor, todayStr, uid, type TasteWeights } from './core';
 
@@ -13,34 +14,47 @@ export const DEFAULT_EQUIPMENT: Record<string, boolean> = {
 };
 
 export interface NewItem { key?: string; name: string; amount: number; unit: 'g' | 'piece'; loc?: Location; expiresAt?: number }
-
-export interface CookedInfo { count: number; rating?: number; note?: string; last: number }
+export interface CookedInfo { count: number; last: number }
 
 export interface State {
+  // ----- local to this device -----
   settings: Settings;
-  goals: Goals;
+  mode: SortMode;
+  course: Course | 'All';
+  account: Account | null;
+  members: Member[];
+  syncStatus: SyncStatus;
+  /** read-only view of other household members */
+  partners: Record<string, PartnerData>;
+
+  // ----- shared with the household -----
   people: Person[];
   equipment: Record<string, boolean>;
-  taste: TasteWeights;
-  swipes: Record<string, { liked: boolean; at: number }>;
-  saved: string[];
   cooked: Record<string, CookedInfo>;
   myRecipes: Recipe[];
   inventory: InventoryItem[];
   grocery: GroceryItem[];
   prices: PricePoint[];
+  lastFridgeUpdate?: { at: number; note: string };
+
+  // ----- personal -----
+  goals: Goals;
+  taste: TasteWeights;
+  swipes: Record<string, { liked: boolean; at: number }>;
+  saved: string[];
+  ratings: Record<string, Rating>;
+  cookingFor: string[];
+  cuisines: string[];
   meals: MealLog[];
   weights: { date: string; lb: number }[];
   steps: Record<string, number>;
   activities: ActivityLog[];
-  mode: SortMode;
-  course: Course | 'All';
-  lastFridgeUpdate?: { at: number; note: string };
 
-  // actions
+  // ----- actions -----
   set: (patch: Partial<State>) => void;
   swipe: (r: Recipe, liked: boolean) => void;
   toggleSaved: (id: string) => void;
+  rate: (id: string, rating: number | undefined, note?: string) => void;
   addInventory: (items: NewItem[]) => void;
   updateInventory: (id: string, patch: Partial<InventoryItem>) => void;
   removeInventory: (id: string) => void;
@@ -55,7 +69,7 @@ export interface State {
   eatLeftover: (id: string) => void;
 }
 
-const defaultSettings: Settings = {
+export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
   model: 'claude-sonnet-5-5',
   proxyUrl: '',
@@ -67,6 +81,20 @@ const defaultSettings: Settings = {
   maxCostPerServing: 6
 };
 
+/** The id that marks "me" in people profiles: the account id when signed in, 'local' otherwise. */
+export const myMemberId = (s: Pick<State, 'account'>) => s.account?.userId ?? 'local';
+
+/** People with isMe/active worked out for this device. Your own profile always counts. */
+export function peopleView(s: Pick<State, 'people' | 'cookingFor' | 'account'>): Person[] {
+  const me = myMemberId(s);
+  return s.people
+    .map((p) => {
+      const isMe = p.memberId === me;
+      return { ...p, isMe, active: isMe || s.cookingFor.includes(p.id) };
+    })
+    .sort((a, b) => Number(b.isMe) - Number(a.isMe) || Number(!!b.memberId) - Number(!!a.memberId));
+}
+
 export function expiryFor(key: string | undefined, loc: Location, now = Date.now()): number | undefined {
   const info = key ? INGREDIENTS[key] : undefined;
   if (!info) return loc === 'fridge' ? now + 5 * DAY : undefined;
@@ -75,27 +103,37 @@ export function expiryFor(key: string | undefined, loc: Location, now = Date.now
   return days >= 365 ? undefined : now + days * DAY;
 }
 
-export const useStore = create<State>()(
-  persist(
-    (set, get) => ({
-      settings: defaultSettings,
-      goals: { kcal: 2200, p: 160, c: 220, f: 70, steps: 10000 },
-      people: [{ id: 'me', name: 'Me', allergies: [], avoid: [], active: true, isMe: true }],
+const ACTION_KEYS = ['set', 'swipe', 'toggleSaved', 'rate', 'addInventory', 'updateInventory', 'removeInventory', 'finishCooking', 'addToGrocery', 'planRecipe', 'toggleGrocery', 'removeGrocery', 'moveCheckedToFridge', 'logMeal', 'removeMeal', 'eatLeftover'];
+
+/** The whole app state and its actions. Used by the app's store and by tests that simulate two phones. */
+export const initState: StateCreator<State> = (set, get) => ({
+      settings: DEFAULT_SETTINGS,
+      mode: 'best',
+      course: 'All',
+      account: null,
+      members: [],
+      syncStatus: 'local',
+      partners: {},
+
+      people: [{ id: 'me', name: 'Me', allergies: [], avoid: [], memberId: 'local' }],
       equipment: DEFAULT_EQUIPMENT,
-      taste: {},
-      swipes: {},
-      saved: [],
       cooked: {},
       myRecipes: [],
       inventory: [],
       grocery: [],
       prices: [],
+
+      goals: { kcal: 2200, p: 160, c: 220, f: 70, steps: 10000 },
+      taste: {},
+      swipes: {},
+      saved: [],
+      ratings: {},
+      cookingFor: [],
+      cuisines: [],
       meals: [],
       weights: [],
       steps: {},
       activities: [],
-      mode: 'best',
-      course: 'All',
 
       set: (patch) => set(patch),
 
@@ -108,6 +146,14 @@ export const useStore = create<State>()(
 
       toggleSaved: (id) => set((s) => ({ saved: s.saved.includes(id) ? s.saved.filter((x) => x !== id) : [id, ...s.saved] })),
 
+      rate: (id, rating, note) =>
+        set((s) => {
+          const prev = s.ratings[id];
+          const r = findRecipe(id);
+          const taste = r && rating && rating !== prev?.rating ? learn(s.taste, r, (rating - 3) * 0.8 - (prev?.rating ? (prev.rating - 3) * 0.8 : 0)) : s.taste;
+          return { ratings: { ...s.ratings, [id]: { rating: rating ?? prev?.rating, note: note ?? prev?.note, at: Date.now() } }, taste };
+        }),
+
       addInventory: (items) =>
         set((s) => {
           const now = Date.now();
@@ -115,7 +161,6 @@ export const useStore = create<State>()(
             const loc = it.loc ?? (it.key ? INGREDIENTS[it.key]?.loc : undefined) ?? 'fridge';
             return { ...it, id: uid(), addedAt: now, loc, expiresAt: it.expiresAt ?? expiryFor(it.key, loc, now) };
           });
-          // merge same-key items with the same location
           const next = s.inventory.map((x) => ({ ...x }));
           for (const a of added) {
             const ex = a.key ? next.find((x) => x.key === a.key && x.loc === a.loc && !x.leftoverOf) : undefined;
@@ -137,14 +182,10 @@ export const useStore = create<State>()(
         if (leftovers > 0) {
           inv.push({ id: uid(), name: `Leftover ${r.name}`, amount: leftovers, unit: 'piece', loc: 'fridge', addedAt: now, expiresAt: now + 4 * DAY, leftoverOf: r.id, leftoverMacros: macrosPerServing });
         }
-        const prev = s.cooked[r.id];
-        let taste = s.taste;
-        if (rating) taste = learn(taste, r, (rating - 3) * 0.8);
         const groceryAdds = ranOut.map((k) => ({ key: k, name: INGREDIENTS[k].name, amount: buyAmount(k, 1), unit: INGREDIENTS[k].unit, forRecipes: ['Ran out'] }));
         set({
           inventory: inv,
-          taste,
-          cooked: { ...s.cooked, [r.id]: { count: (prev?.count ?? 0) + 1, rating: rating ?? prev?.rating, note: note || prev?.note, last: now } },
+          cooked: { ...s.cooked, [r.id]: { count: (s.cooked[r.id]?.count ?? 0) + 1, last: now } },
           saved: s.saved.filter((x) => x !== r.id),
           grocery: mergeGrocery(s.grocery, groceryAdds),
           lastFridgeUpdate: { at: now, note: `after ${r.name}` },
@@ -152,6 +193,7 @@ export const useStore = create<State>()(
             ? [...s.meals, { id: uid(), date: todayStr(), name: r.name, recipeId: r.id, servings: ateServings, macros: { kcal: macrosPerServing.kcal * ateServings, p: macrosPerServing.p * ateServings, c: macrosPerServing.c * ateServings, f: macrosPerServing.f * ateServings } }]
             : s.meals
         });
+        if (rating || note) get().rate(r.id, rating, note);
         return { ranOut, used, leftovers };
       },
 
@@ -186,23 +228,51 @@ export const useStore = create<State>()(
             .filter((x) => x.amount > 0.05)
         }));
       }
-    }),
+    });
+
+export const useStore = create<State>()(
+  persist(
+    initState,
     {
       name: 'mise-v1',
-      version: 1,
-      // keep new settings fields when loading older saved data
+      version: 2,
+      partialize: (s) => {
+        const data: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(s)) if (!ACTION_KEYS.includes(k) && k !== 'syncStatus') data[k] = v;
+        return data as Partial<State>;
+      },
+      migrate: (persisted, version) => migrateState(persisted as Record<string, unknown>, version) as unknown as State,
+      // keep new fields when loading older saved data
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<State>;
         return { ...current, ...p, settings: { ...current.settings, ...(p.settings ?? {}) }, goals: { ...current.goals, ...(p.goals ?? {}) } };
-      },
-      partialize: (s) => {
-        // functions are not persisted
-        const { set: _a, swipe: _b, toggleSaved: _c, addInventory: _d, updateInventory: _e, removeInventory: _f, finishCooking: _g, addToGrocery: _h, planRecipe: _i, toggleGrocery: _j, removeGrocery: _k, moveCheckedToFridge: _l, logMeal: _m, removeMeal: _n, eatLeftover: _o, ...data } = s;
-        return data;
       }
     }
   )
 );
+
+/** Upgrades data saved by version 1 of the app (single user) to the two-person format. */
+export function migrateState(s: Record<string, unknown>, version: number): Record<string, unknown> {
+  if (version >= 2) return s;
+  const out = { ...s };
+  // ratings and notes used to live in cooked
+  const cooked = (s.cooked ?? {}) as Record<string, { count: number; rating?: number; note?: string; last: number }>;
+  const ratings: Record<string, Rating> = {};
+  const newCooked: Record<string, CookedInfo> = {};
+  for (const [id, c] of Object.entries(cooked)) {
+    newCooked[id] = { count: c.count, last: c.last };
+    if (c.rating || c.note) ratings[id] = { rating: c.rating, note: c.note, at: c.last };
+  }
+  out.cooked = newCooked;
+  out.ratings = ratings;
+  // people: "me" becomes a member profile; active flags become your cookingFor list
+  const people = (s.people ?? []) as (Person & { active?: boolean })[];
+  out.cookingFor = people.filter((p) => !p.isMe && p.active).map((p) => p.id);
+  out.people = people.map(({ active: _a, isMe, ...p }) => (isMe ? { ...p, memberId: 'local' } : p));
+  out.prices = ((s.prices ?? []) as PricePoint[]).map((p) => ({ ...p, id: p.id ?? uid() }));
+  out.cuisines = [];
+  return out;
+}
 
 export function allRecipes(s: Pick<State, 'myRecipes'>): Recipe[] {
   return [...STARTER_RECIPES, ...s.myRecipes];
@@ -211,6 +281,20 @@ export function allRecipes(s: Pick<State, 'myRecipes'>): Recipe[] {
 export function findRecipe(id: string | undefined): Recipe | undefined {
   if (!id) return undefined;
   return STARTER_RECIPES.find((r) => r.id === id) ?? useStore.getState().myRecipes.find((r) => r.id === id);
+}
+
+/** Your rating, everyone else's, and the average. */
+export function ratingSummary(s: Pick<State, 'ratings' | 'partners'>, recipeId: string) {
+  const mine = s.ratings[recipeId]?.rating;
+  const others = Object.entries(s.partners)
+    .map(([id, p]) => ({ id, name: p.name, rating: p.ratings[recipeId]?.rating }))
+    .filter((x) => x.rating);
+  const all = [mine, ...others.map((o) => o.rating)].filter((x): x is number => !!x);
+  return { mine, others, avg: all.length ? all.reduce((a, b) => a + b, 0) / all.length : undefined, count: all.length };
+}
+
+export function cuisinesOf(recipes: Recipe[]): string[] {
+  return [...new Set(recipes.map((r) => r.cuisine))].sort((a, b) => a.localeCompare(b));
 }
 
 /** A small, realistic starting fridge so the app is useful on day one. */

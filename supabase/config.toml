@@ -1,0 +1,7 @@
+# Used by `supabase functions deploy`. Both functions check the user's sign-in themselves
+# (requireMember in _shared/auth.ts), so the gateway check is off; that also works with Supabase's newer key types.
+[functions.claude]
+verify_jwt = false
+
+[functions.fetch-recipe]
+verify_jwt = false

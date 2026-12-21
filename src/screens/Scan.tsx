@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AiSetupNote, BackHeader, Icon, PhotoButton } from '../components/ui';
 import { INGREDIENTS, formatAmount } from '../data/ingredients';
 import { aiReady, checkGroceries, scanReceipt, snapFridge, type FridgeSnap, type GroceryCheck, type ReceiptScan } from '../lib/claude';
-import { money, norm } from '../lib/core';
+import { money, norm, uid } from '../lib/core';
 import { useStore } from '../lib/store';
 
 type Mode = 'groceries' | 'fridge' | 'receipt';
@@ -185,7 +185,7 @@ function ReceiptResult({ r }: { r: ReceiptScan }) {
   const save = () => {
     const now = Date.now();
     const items = r.items.filter((_, i) => keep.includes(i));
-    const points = items.map((it) => ({ key: it.key, name: it.key ? INGREDIENTS[it.key].name : it.name, store, paid: it.paid, date: now, unitPrice: it.unit === 'g' ? it.paid / (it.amount / 100) : it.paid / it.amount }));
+    const points = items.map((it) => ({ id: uid(), key: it.key, name: it.key ? INGREDIENTS[it.key].name : it.name, store, paid: it.paid, date: now, unitPrice: it.unit === 'g' ? it.paid / (it.amount / 100) : it.paid / it.amount }));
     const stores = s.settings.stores.includes(store) ? s.settings.stores : [...s.settings.stores, store];
     s.set({ prices: [...s.prices, ...points], settings: { ...s.settings, stores } });
     if (addToKitchen) {

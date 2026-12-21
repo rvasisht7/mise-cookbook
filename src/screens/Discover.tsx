@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Icon, MacroGrid, Sheet } from '../components/ui';
 import { addMacros, checkRecipe, DAY, money, recipeCostPerServing, remainingToday, scoreRecipe, todayStr, ZERO } from '../lib/core';
-import { allRecipes, useStore } from '../lib/store';
+import { allRecipes, cuisinesOf, peopleView, useStore } from '../lib/store';
 import { COURSES, type SortMode } from '../types';
 
 const SORTS: { mode: SortMode; label: string; hint: string }[] = [
@@ -15,8 +15,9 @@ const SORTS: { mode: SortMode; label: string; hint: string }[] = [
 const SKIP_HIDE_DAYS = 7;
 
 export function useFilterSummary() {
-  const people = useStore((s) => s.people);
-  const equipment = useStore((s) => s.equipment);
+  const s = useStore();
+  const equipment = s.equipment;
+  const people = peopleView(s);
   const others = people.filter((p) => p.active && !p.isMe);
   const me = people.find((p) => p.isMe);
   const off = Object.entries(equipment).filter(([, v]) => !v).map(([k]) => k);
@@ -32,17 +33,19 @@ export default function Discover() {
   const s = useStore();
   const nav = useNavigate();
   const [sortOpen, setSortOpen] = useState(false);
+  const [cuisineOpen, setCuisineOpen] = useState(false);
   const summary = useFilterSummary();
   const today = todayStr();
 
   const { ranked, hidden } = useMemo(() => {
     const eaten = s.meals.filter((m) => m.date === today).reduce((a, m) => addMacros(a, m.macros), ZERO);
     const remaining = remainingToday(s.goals, eaten);
-    const ctx = { equipment: s.equipment, people: s.people, maxTimeMin: s.settings.maxTimeMin, maxCostPerServing: s.settings.maxCostPerServing };
+    const ctx = { equipment: s.equipment, people: peopleView(s), maxTimeMin: s.settings.maxTimeMin, maxCostPerServing: s.settings.maxCostPerServing };
     const now = Date.now();
     let hidden = 0;
     const pool = allRecipes(s).filter((r) => {
       if (s.course !== 'All' && r.course !== s.course) return false;
+      if (s.cuisines.length && !s.cuisines.includes(r.cuisine)) return false;
       if (!checkRecipe(r, ctx, recipeCostPerServing(r, s.prices)).ok) { hidden++; return false; }
       const sw = s.swipes[r.id];
       if (sw?.liked) return false; // it's in your cookbook already
@@ -74,11 +77,14 @@ export default function Discover() {
         ))}
       </div>
 
-      <div className="between small">
+      <div className="chips small">
         <Link to="/filters" className="chip" style={{ background: 'var(--green-soft)', borderColor: 'transparent', textDecoration: 'none' }}>
           <Icon name="filter" size={14} stroke={2.4} />{summary}
         </Link>
-        <button className="btn ghost small" onClick={() => setSortOpen(true)}>{SORTS.find((x) => x.mode === s.mode)?.label}</button>
+        <button className={`chip ${s.cuisines.length ? 'on' : ''}`} onClick={() => setCuisineOpen(true)}>
+          {s.cuisines.length === 0 ? 'All cuisines' : s.cuisines.length === 1 ? s.cuisines[0] : `${s.cuisines[0]} +${s.cuisines.length - 1}`}
+        </button>
+        <button className="chip" onClick={() => setSortOpen(true)}>{SORTS.find((x) => x.mode === s.mode)?.label} ▾</button>
       </div>
 
       {top ? (
@@ -116,7 +122,7 @@ export default function Discover() {
       ) : (
         <div className="card empty">
           <b style={{ color: 'var(--ink)' }}>You’ve seen everything that fits right now</b>
-          <span className="small">{hidden ? `${hidden} dishes are hidden by your filters. ` : ''}Skipped dishes come back after a week.</span>
+          <span className="small">{hidden ? `${hidden} dishes are hidden by your filters. ` : ''}{s.cuisines.length ? `Only showing ${s.cuisines.join(', ')}. ` : ''}Skipped dishes come back after a week.</span>
           <div className="row">
             <button className="btn sm" onClick={() => s.set({ swipes: Object.fromEntries(Object.entries(s.swipes).filter(([, v]) => v.liked)) })}>Show skipped again</button>
             <Link to="/import" className="btn sm dark">Add a recipe</Link>
@@ -132,6 +138,20 @@ export default function Discover() {
         </div>
       )}
       {top && hidden > 0 && <div className="xs muted" style={{ textAlign: 'center' }}>{hidden} hidden by your filters</div>}
+
+      <Sheet open={cuisineOpen} onClose={() => setCuisineOpen(false)} title="Cuisines">
+        <div className="small muted">Pick one or more. Leave all off to see everything.</div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          {cuisinesOf(allRecipes(s)).map((c) => {
+            const on = s.cuisines.includes(c);
+            return <button key={c} className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => s.set({ cuisines: on ? s.cuisines.filter((x) => x !== c) : [...s.cuisines, c] })}>{c} <span style={{ opacity: 0.65 }}>{allRecipes(s).filter((r) => r.cuisine === c).length}</span></button>;
+          })}
+        </div>
+        <div className="row">
+          <button className="btn grow" onClick={() => s.set({ cuisines: [] })}>Show all cuisines</button>
+          <button className="btn primary grow" onClick={() => setCuisineOpen(false)}>Done</button>
+        </div>
+      </Sheet>
 
       <Sheet open={sortOpen} onClose={() => setSortOpen(false)} title="Rank dishes by">
         <div className="card tight">

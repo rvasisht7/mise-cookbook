@@ -93,8 +93,8 @@ describe('fridge', () => {
 describe('prices', () => {
   it('prefers receipt prices for the chosen store', () => {
     const points = [
-      { key: 'egg', name: 'Eggs', store: 'Aldi', unitPrice: 0.2, paid: 2.4, date: 2 },
-      { key: 'egg', name: 'Eggs', store: 'Fry’s', unitPrice: 0.35, paid: 4.2, date: 1 }
+      { id: 'p1', key: 'egg', name: 'Eggs', store: 'Aldi', unitPrice: 0.2, paid: 2.4, date: 2 },
+      { id: 'p2', key: 'egg', name: 'Eggs', store: 'Fry’s', unitPrice: 0.35, paid: 4.2, date: 1 }
     ];
     expect(unitPrice(points, 'egg', 'Eggs', 'Aldi')).toEqual({ price: 0.2, source: 'this-store' });
     expect(unitPrice(points, 'egg', 'Eggs', 'Walmart').source).toBe('other-store');
@@ -120,5 +120,15 @@ describe('taste learning and scoring', () => {
     const base = { taste: {}, inventory, prices: [], remaining: { kcal: 1500, p: 80, c: 150, f: 50 }, goals: { kcal: 2200, p: 160, c: 220, f: 70, steps: 10000 }, mode: 'fridge' as const };
     const ranked = STARTER_RECIPES.map((r) => scoreRecipe(r, base)).sort((a, b) => b.score - a.score);
     expect(ranked[0].recipe.id).toBe('shakshuka');
+  });
+});
+
+describe('why a dish is shown', () => {
+  it('names the thing you actually liked', async () => {
+    const { tasteReason } = await import('./core');
+    const pad = byId('pad-thai');
+    expect(tasteReason({ 'cuisine:Thai': 1 }, pad)).toBe('You’ve liked Thai dishes');
+    expect(tasteReason({ 'tag:poultry': 1, 'cuisine:Thai': -0.2 }, pad)).toBe('You like chicken and turkey dishes');
+    expect(tasteReason({ 'ing:rice_noodles': 2 }, pad)).toBe('You like dishes with rice noodles');
   });
 });

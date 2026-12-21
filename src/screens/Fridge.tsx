@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Icon, Sheet, useToast } from '../components/ui';
 import { buyAmount, INGREDIENTS, formatAmount } from '../data/ingredients';
 import { checkRecipe, DAY, fridgeMatch, freshness, norm, recipeCostPerServing } from '../lib/core';
-import { allRecipes, SAMPLE_PANTRY, useStore } from '../lib/store';
+import { allRecipes, peopleView, SAMPLE_PANTRY, useStore } from '../lib/store';
 import type { InventoryItem, Location } from '../types';
 
 const LOCS: { loc: Location; label: string }[] = [{ loc: 'fridge', label: 'Fridge' }, { loc: 'pantry', label: 'Pantry' }, { loc: 'freezer', label: 'Freezer' }];
@@ -26,7 +26,7 @@ export default function Fridge() {
   const [toast, setToast] = useToast();
 
   const canMake = useMemo(() => {
-    const ctx = { equipment: s.equipment, people: s.people, maxTimeMin: s.settings.maxTimeMin, maxCostPerServing: s.settings.maxCostPerServing };
+    const ctx = { equipment: s.equipment, people: peopleView(s), maxTimeMin: s.settings.maxTimeMin, maxCostPerServing: s.settings.maxCostPerServing };
     return allRecipes(s).filter((r) => checkRecipe(r, ctx, recipeCostPerServing(r, s.prices)).ok && fridgeMatch(r, s.inventory).missing.length === 0).length;
   }, [s]);
 

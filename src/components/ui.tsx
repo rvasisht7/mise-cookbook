@@ -162,3 +162,33 @@ export function useToast() {
 export function Thumb({ color, name }: { color: string; name: string }) {
   return <div className="thumb" style={{ background: color }} aria-hidden="true">{name.charAt(0)}</div>;
 }
+
+/** Read-only stars; supports halves (e.g. a 4.5 average). */
+export function Stars({ value, size = 16 }: { value: number; size?: number }) {
+  return (
+    <span className="row" style={{ gap: 1 }} role="img" aria-label={`${value.toFixed(1)} out of 5 stars`}>
+      {[1, 2, 3, 4, 5].map((n) => {
+        const fill = Math.max(0, Math.min(1, value - (n - 1)));
+        return (
+          <span key={n} style={{ position: 'relative', width: size, height: size, display: 'inline-block' }}>
+            <Icon name="star" size={size} stroke={1.6} color="#D9A23B" />
+            {fill > 0 && <span style={{ position: 'absolute', inset: 0, width: `${fill * 100}%`, overflow: 'hidden' }}><Icon name="star" size={size} stroke={1.6} color="#D9A23B" fill="#F2B544" /></span>}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** Tap-to-rate stars. */
+export function StarInput({ value, onChange, size = 30 }: { value?: number; onChange: (n: number) => void; size?: number }) {
+  return (
+    <div className="row" style={{ gap: 6 }}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button key={n} className="icon-btn" style={{ borderRadius: 12, width: size + 18, height: size + 18 }} aria-label={`${n} star${n > 1 ? 's' : ''}`} aria-pressed={(value ?? 0) >= n} onClick={() => onChange(n)}>
+          <Icon name="star" size={size - 6} stroke={1.8} color="var(--amber)" fill={n <= (value ?? 0) ? '#F2B544' : 'none'} />
+        </button>
+      ))}
+    </div>
+  );
+}
