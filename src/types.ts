@@ -160,6 +160,16 @@ export interface PartnerData {
 
 export type SyncStatus = 'local' | 'connecting' | 'synced' | 'saving' | 'offline' | 'error';
 
+export type MealSlot = 'Breakfast' | 'Lunch' | 'Dinner' | 'Snack';
+export const MEAL_SLOTS: MealSlot[] = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
+
+/** Where a logged meal's numbers came from. */
+export type FoodSource = 'recipe' | 'leftover' | 'barcode' | 'label' | 'restaurant' | 'photo' | 'describe' | 'manual' | 'food';
+export type Confidence = 'high' | 'medium' | 'low';
+
+/** One part of a meal, e.g. "rice, 1 cup". Lets you fix the portion of each part. */
+export interface FoodItem { name: string; grams?: number; macros: Macros }
+
 export interface MealLog {
   id: string;
   date: string; // YYYY-MM-DD
@@ -168,6 +178,35 @@ export interface MealLog {
   servings: number;
   macros: Macros; // totals for what was eaten
   estimated?: boolean;
+  slot?: MealSlot;
+  source?: FoodSource;
+  items?: FoodItem[];
+  confidence?: Confidence;
+  /** a sentence on where the numbers came from, e.g. "Chipotle's published nutrition" */
+  basis?: string;
+  place?: string;
+  foodId?: string;
+  at?: number;
+}
+
+/** A food you've logged before (packaged item, restaurant order, your usual breakfast). */
+export interface SavedFood {
+  id: string;
+  name: string;
+  brand?: string;
+  barcode?: string;
+  /** what one serving is, e.g. "1 bar (40 g)" */
+  servingLabel: string;
+  servingGrams?: number;
+  /** nutrition for one serving */
+  macros: Macros;
+  /** per 100 g, when known (packaged foods), so you can log by weight */
+  per100g?: Macros;
+  source: FoodSource;
+  basis?: string;
+  confidence?: Confidence;
+  uses: number;
+  lastUsed: number;
 }
 
 export interface ActivityLog { id: string; date: string; name: string; minutes: number; kcal?: number }

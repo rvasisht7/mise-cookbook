@@ -116,7 +116,7 @@ export function clearLocalData() {
     account: null, members: [], partners: {}, syncStatus: 'local',
     people: [{ id: 'me', name: 'Me', allergies: [], avoid: [], memberId: 'local' }], equipment: DEFAULT_EQUIPMENT,
     cooked: {}, myRecipes: [], inventory: [], grocery: [], prices: [], lastFridgeUpdate: undefined,
-    taste: {}, swipes: {}, saved: [], ratings: {}, cookingFor: [], cuisines: [], meals: [], weights: [], steps: {}, activities: [],
+    taste: {}, swipes: {}, saved: [], ratings: {}, cookingFor: [], cuisines: [], meals: [], weights: [], steps: {}, activities: [], foods: [],
     settings: { ...keep, apiKey: '', proxyToken: '' }
   };
   useStore.setState(fresh);

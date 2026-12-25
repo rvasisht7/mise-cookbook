@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Bar, Icon, Sheet } from '../components/ui';
-import { aiReady, estimateMeal } from '../lib/claude';
-import { addMacros, norm, recipeMacros, roundMacros, scaleMacros, todayStr, uid, ZERO } from '../lib/core';
-import { allRecipes, useStore } from '../lib/store';
-import type { Macros } from '../types';
+import { addMacros, roundMacros, todayStr, uid, ZERO } from '../lib/core';
+import { useStore } from '../lib/store';
+import { MEAL_SLOTS } from '../types';
+import { SOURCE_LABEL } from './LogFood';
+import { useToast } from '../components/ui';
 
 const shift = (date: string, days: number) => { const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + days); return todayStr(d); };
 const label = (date: string) => {
@@ -18,7 +19,14 @@ export default function Tracker() {
   const s = useStore();
   const nav = useNavigate();
   const [date, setDate] = useState(todayStr());
-  const [sheet, setSheet] = useState<'meal' | 'weight' | 'steps' | 'activity' | 'goals' | null>(null);
+  const [sheet, setSheet] = useState<'weight' | 'steps' | 'activity' | 'goals' | null>(null);
+  const loc = useLocation();
+  const [toast, setToast] = useToast();
+  useEffect(() => {
+    const t = (loc.state as { toast?: string } | null)?.toast;
+    if (t) { setToast(t); nav(loc.pathname, { replace: true, state: null }); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [viewing, setViewing] = useState<string>('me');
   const partner = viewing === 'me' ? null : s.partners[viewing];
   const ro = !!partner; // the other person's data is view-only
@@ -121,17 +129,27 @@ export default function Tracker() {
       </div>
 
       <div className="card">
-        <div className="between"><h2 className="h2">Meals</h2>{!ro && <button className="btn sm primary" onClick={() => setSheet('meal')}>+ Log meal</button>}</div>
+        <div className="between"><h2 className="h2">Meals</h2>{!ro && <button className="btn sm primary" onClick={() => nav(`/log?date=${date}`)}>+ Log food</button>}</div>
         {meals.length === 0 && <div className="small muted">{ro ? 'Nothing logged yet.' : 'Nothing logged. Finishing a recipe in cook mode logs it for you.'}</div>}
-        {meals.map((m) => (
-          <div key={m.id} className="between small">
-            <span className="grow">{m.name}{m.servings !== 1 ? ` ×${m.servings}` : ''}{m.estimated ? <span className="muted"> (estimate)</span> : null}<br /><span className="xs muted">{Math.round(m.macros.p)}p · {Math.round(m.macros.c)}c · {Math.round(m.macros.f)}f</span></span>
-            <span className="row">{Math.round(m.macros.kcal)}{!ro && <button className="icon-btn" style={{ width: 28, height: 28, border: 'none' }} aria-label={`Delete ${m.name}`} onClick={() => s.removeMeal(m.id)}><Icon name="x" size={14} /></button>}</span>
-          </div>
-        ))}
+        {MEAL_SLOTS.map((slot) => {
+          const inSlot = meals.filter((m) => (m.slot ?? 'Snack') === slot);
+          if (!inSlot.length) return null;
+          const kcal = Math.round(inSlot.reduce((a, m) => a + m.macros.kcal, 0));
+          return (
+            <div key={slot} className="col" style={{ gap: 8 }}>
+              <div className="between xs muted" style={{ fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}><span>{slot}</span><span>{kcal} kcal</span></div>
+              {inSlot.map((m) => (
+                <div key={m.id} className="between small">
+                  <span className="grow">{m.name}{m.servings !== 1 ? ` ×${m.servings}` : ''}<br />
+                    <span className="xs muted">{Math.round(m.macros.p)}p · {Math.round(m.macros.c)}c · {Math.round(m.macros.f)}f{m.source ? ` · ${SOURCE_LABEL[m.source]}` : ''}{m.confidence && m.confidence !== 'high' ? ' · estimate' : m.estimated ? ' · estimate' : ''}</span></span>
+                  <span className="row">{Math.round(m.macros.kcal)}{!ro && <button className="icon-btn" style={{ width: 28, height: 28, border: 'none' }} aria-label={`Delete ${m.name}`} onClick={() => s.removeMeal(m.id)}><Icon name="x" size={14} /></button>}</span>
+                </div>
+              ))}
+            </div>
+          );
+        })}
       </div>
 
-      <MealSheet open={sheet === 'meal'} date={date} onClose={() => setSheet(null)} />
       <NumberSheet open={sheet === 'weight'} title="Log weight" unit="lb" initial={latest?.lb} onClose={() => setSheet(null)}
         onSave={(v) => s.set({ weights: [...s.weights.filter((w) => w.date !== date), { date, lb: v }] })} />
       <NumberSheet open={sheet === 'steps'} title="Steps" unit="steps" initial={steps || undefined} onClose={() => setSheet(null)}
@@ -139,6 +157,7 @@ export default function Tracker() {
         onSave={(v) => s.set({ steps: { ...s.steps, [date]: Math.round(v) } })} />
       <ActivitySheet open={sheet === 'activity'} date={date} onClose={() => setSheet(null)} />
       <GoalsSheet open={sheet === 'goals'} onClose={() => setSheet(null)} />
+      {toast}
     </div>
   );
 }
@@ -191,70 +210,6 @@ function ActivitySheet({ open, date, onClose }: { open: boolean; date: string; o
   );
 }
 
-function MealSheet({ open, date, onClose }: { open: boolean; date: string; onClose: () => void }) {
-  const s = useStore();
-  const [tab, setTab] = useState<'recipe' | 'describe' | 'manual'>('recipe');
-  const [q, setQ] = useState('');
-  const [servings, setServings] = useState(1);
-  const [desc, setDesc] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const [manual, setManual] = useState({ name: '', kcal: '', p: '', c: '', f: '' });
-  const matches = useMemo(() => allRecipes(s).filter((r) => !q || norm(r.name).includes(norm(q))).slice(0, 8), [s, q]);
-
-  const log = (name: string, macros: Macros, extra: { recipeId?: string; servings?: number; estimated?: boolean } = {}) => {
-    s.logMeal({ date, name, macros, servings: extra.servings ?? 1, recipeId: extra.recipeId, estimated: extra.estimated });
-    setQ(''); setDesc(''); setManual({ name: '', kcal: '', p: '', c: '', f: '' }); onClose();
-  };
-
-  return (
-    <Sheet open={open} onClose={onClose} title="Log a meal">
-      <div className="seg">
-        <button className={tab === 'recipe' ? 'on' : ''} onClick={() => setTab('recipe')}>From a recipe</button>
-        <button className={tab === 'describe' ? 'on' : ''} onClick={() => setTab('describe')}>Describe it</button>
-        <button className={tab === 'manual' ? 'on' : ''} onClick={() => setTab('manual')}>Enter macros</button>
-      </div>
-      {tab === 'recipe' && <>
-        <input className="input" placeholder="Search recipes" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search recipes" />
-        <div className="between small"><span>Servings eaten</span>
-          <div className="row" style={{ gap: 6 }}>{[0.5, 1, 1.5, 2].map((n) => <button key={n} className={`chip ${servings === n ? 'on' : ''}`} onClick={() => setServings(n)}>{n}</button>)}</div>
-        </div>
-        <div className="card tight">
-          {matches.map((r) => {
-            const m = recipeMacros(r);
-            return (
-              <button key={r.id} className="list-row" style={{ border: 'none', borderBottom: '1px solid #EEF1EE', background: 'none', width: '100%', textAlign: 'left' }}
-                onClick={() => log(r.name, scaleMacros(m, servings), { recipeId: r.id, servings })}>
-                <span className="grow small">{r.name}</span><span className="xs muted">{Math.round(m.kcal * servings)} kcal</span>
-              </button>
-            );
-          })}
-        </div>
-      </>}
-      {tab === 'describe' && <>
-        <textarea className="input" style={{ minHeight: 100 }} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="e.g. Chipotle bowl with chicken, rice, black beans, salsa and cheese" aria-label="Describe what you ate" />
-        {!aiReady() && <div className="xs muted">Needs your Claude API key in Settings.</div>}
-        {err && <div className="xs tone-red">{err}</div>}
-        <button className="btn primary block" disabled={!aiReady() || desc.trim().length < 4 || busy} onClick={async () => {
-          setBusy(true); setErr('');
-          try { const r = await estimateMeal(desc); log(r.name, r.macros, { estimated: true }); } catch (e) { setErr((e as Error).message); }
-          setBusy(false);
-        }}>{busy ? <><span className="spinner" /> Estimating…</> : 'Estimate and log'}</button>
-        <div className="xs muted">Estimates are marked as estimates in your log.</div>
-      </>}
-      {tab === 'manual' && <>
-        <label className="field">Name<input className="input" value={manual.name} onChange={(e) => setManual({ ...manual, name: e.target.value })} /></label>
-        <div className="grid4">
-          {(['kcal', 'p', 'c', 'f'] as const).map((k) => (
-            <label key={k} className="field">{k === 'kcal' ? 'kcal' : k === 'p' ? 'Protein g' : k === 'c' ? 'Carbs g' : 'Fat g'}
-              <input className="input" inputMode="decimal" value={manual[k]} onChange={(e) => setManual({ ...manual, [k]: e.target.value })} /></label>
-          ))}
-        </div>
-        <button className="btn primary block" disabled={!manual.name.trim() || !manual.kcal} onClick={() => log(manual.name.trim(), { kcal: +manual.kcal || 0, p: +manual.p || 0, c: +manual.c || 0, f: +manual.f || 0 })}>Log</button>
-      </>}
-    </Sheet>
-  );
-}
 
 function GoalsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const s = useStore();

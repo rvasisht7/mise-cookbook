@@ -22,6 +22,11 @@ const broadcast = (h, event, data) => { for (const r of streams.get(h) ?? []) r.
 
 const claudeReply = (system, content) => {
   const text = (content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+  if (system.includes('nutrition facts labels')) return { title: 'Trader Joe’s Mandarin Orange Chicken', items: [{ name: 'Mandarin Orange Chicken', grams: 140, kcal: 320, p: 15, c: 29, f: 16 }], confidence: 'high', basis: 'Read from the nutrition label', servingLabel: '1 cup (140 g)' };
+  if (system.includes('nutrition estimator')) {
+    if (text.includes('Chipotle')) return { title: 'Chipotle chicken burrito bowl', items: [{ name: 'Chicken', grams: 113, kcal: 180, p: 32, c: 0, f: 7 }, { name: 'White rice', grams: 113, kcal: 210, p: 4, c: 40, f: 4 }, { name: 'Black beans', grams: 113, kcal: 130, p: 8, c: 22, f: 1.5 }, { name: 'Cheese', grams: 28, kcal: 110, p: 6, c: 1, f: 8 }, { name: 'Mild salsa', grams: 113, kcal: 25, p: 0, c: 4, f: 0 }], confidence: 'high', basis: 'Chipotle’s published nutrition' };
+    return { title: 'Spaghetti with meat sauce', items: [{ name: 'Spaghetti, cooked', grams: 220, kcal: 350, p: 13, c: 68, f: 2 }, { name: 'Meat sauce', grams: 180, kcal: 260, p: 16, c: 14, f: 15 }, { name: 'Parmesan', grams: 10, kcal: 40, p: 4, c: 0, f: 3 }, { name: 'Garlic bread', grams: 60, kcal: 210, p: 5, c: 24, f: 10 }], confidence: 'medium', basis: 'Estimated from your photo' };
+  }
   if (system.includes('cooking coach')) return { verdict: 'good', message: 'Deep golden crust on every piece. Flip them.' };
   if (system.includes('recipe source')) {
     if (text.includes('garlic butter noodles')) return {
@@ -93,6 +98,11 @@ http.createServer(async (req, res) => {
       const b = await body(req);
       const out = claudeReply(String(b.system ?? ''), b.messages?.[0]?.content);
       return send(res, 200, { content: [{ type: 'text', text: out ? JSON.stringify(out) : 'ready' }] });
+    }
+    if (p === '/fn/food-lookup') {
+      const { barcode } = await body(req);
+      if (barcode === '0012345678905' || barcode === '4006381333931') return send(res, 200, { status: 1, product: { product_name: 'Greek Yogurt Plain Nonfat', brands: 'Fage', serving_size: '1 container (170 g)', serving_quantity: 170, nutriments: { 'energy-kcal_serving': 90, proteins_serving: 18, carbohydrates_serving: 5, fat_serving: 0, 'energy-kcal_100g': 53, proteins_100g: 10.6, carbohydrates_100g: 2.9, fat_100g: 0 } } });
+      return send(res, 200, { status: 0 });
     }
     if (p === '/fn/fetch-recipe') {
       const { url: link } = await body(req);

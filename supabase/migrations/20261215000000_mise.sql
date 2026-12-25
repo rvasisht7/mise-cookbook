@@ -146,3 +146,9 @@ begin
     end;
   end if;
 end $$;
+
+-- New Supabase projects don't expose tables to the API automatically.
+grant usage on schema public to authenticated;
+grant select, insert, update on public.items to authenticated;
+grant select on public.households to authenticated;
+grant select, update, delete on public.members to authenticated;

@@ -26,7 +26,10 @@ const paths: Record<string, ReactNode> = {
   trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />,
   star: <path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z" />,
   link: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
-  search: <><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></>
+  search: <><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></>,
+  barcode: <><path d="M4 6v12M7 6v12M10 6v12M14 6v12M17 6v12M20 6v12" /><path d="M2 4h3M19 4h3M2 20h3M19 20h3" strokeWidth={1.5} /></>,
+  store: <><path d="M4 9l1.5-5h13L20 9" /><path d="M4 9v11h16V9" /><path d="M4 9c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3" /><path d="M10 20v-5h4v5" /></>,
+  pencil: <><path d="M16 4l4 4L8 20H4v-4z" /><path d="M13 7l4 4" /></>
 };
 
 export function Icon({ name, size = 22, stroke = 2, fill = 'none', color }: { name: keyof typeof paths | string; size?: number; stroke?: number; fill?: string; color?: string }) {

@@ -1,5 +1,5 @@
 import { ingredientKeyList, INGREDIENTS } from '../data/ingredients';
-import type { Allergen, Course, Macros, Recipe, RecipeStep } from '../types';
+import type { Allergen, Confidence, Course, FoodItem, Recipe, RecipeStep } from '../types';
 import { getBackend } from './backend';
 import { useStore } from './store';
 import { uid } from './core';
@@ -186,16 +186,6 @@ export async function importFrom(src: ImportSource): Promise<Recipe> {
   };
 }
 
-// ---------- estimate a meal you describe ----------
-export async function estimateMeal(description: string): Promise<{ name: string; macros: Macros }> {
-  const text = await askClaude(
-    `Estimate the nutrition of a meal someone describes. Use typical portion sizes unless they give amounts. ${JSON_ONLY} Shape: {"name": short name, "kcal": number, "p": grams protein, "c": grams carbs, "f": grams fat}`,
-    [{ type: 'text', text: description }],
-    300
-  );
-  const r = parseJson<{ name: string; kcal: number; p: number; c: number; f: number }>(text);
-  return { name: r.name, macros: { kcal: r.kcal, p: r.p, c: r.c, f: r.f } };
-}
 
 // ---------- import from a link (needs the server, which reads the page for us) ----------
 export function linkImportAvailable(): boolean {
@@ -218,4 +208,43 @@ export async function importFromLink(url: string): Promise<Recipe> {
     throw new Error(page.social ? 'That post didn’t share its caption with us (it may be private). Add screenshots or a screen recording instead.' : 'Couldn’t read anything from that page.');
   }
   return importFrom({ text: parts.join('\n'), sourceNote: url, social: page.social });
+}
+
+// ---------- food logging ----------
+export interface FoodEstimate { title: string; items: FoodItem[]; confidence: Confidence; basis: string; servingLabel?: string }
+
+type EstimateInput =
+  | { kind: 'photo'; photo: string; note?: string; place?: string }
+  | { kind: 'restaurant'; place: string; order: string; photo?: string }
+  | { kind: 'label'; photo: string; name?: string }
+  | { kind: 'describe'; text: string };
+
+const ESTIMATOR = `You are a careful, practical nutrition estimator for a calorie-tracking app used by people trying to lose weight. Be accurate, not optimistic: restaurant and home portions are usually bigger than people think, and cooking oil, butter, dressings and sauces add real calories, so include them as their own items. Split the meal into its parts (e.g. "white rice, 1 cup", "grilled chicken, 4 oz", "cooking oil, 1 tbsp") so each part's portion can be adjusted. Give grams for each part when it makes sense. Never comment on whether the food is healthy.`;
+
+/** Estimates calories and macros from a plate photo, a restaurant order, a nutrition label photo or a description. */
+export async function estimateFood(input: EstimateInput): Promise<FoodEstimate> {
+  const shape = `${JSON_ONLY} Shape: {"title": short name for the meal, "items":[{"name": string, "grams": number or omit, "kcal": number, "p": grams protein, "c": grams carbs, "f": grams fat}], "confidence": "high"|"medium"|"low", "basis": one short sentence on where the numbers come from${input.kind === 'label' ? ', "servingLabel": the serving size printed on the label' : ''}}. If there's no food to estimate, reply {"error": "short reason"}.`;
+  let system = ESTIMATOR + ' ' + shape;
+  const content: Block[] = [];
+  if (input.kind === 'photo') {
+    content.push(img(input.photo), { type: 'text', text: `Estimate what's on this plate.${input.place ? ` It's from ${input.place}; use that place's published nutrition if you know it.` : ''}${input.note ? ` Notes from the eater: ${input.note}` : ''} Use visible cues (plate, utensils, hands) to judge portion sizes. Confidence is usually medium for photos.` });
+  } else if (input.kind === 'restaurant') {
+    if (input.photo) content.push(img(input.photo));
+    content.push({ type: 'text', text: `Restaurant: ${input.place}\nOrdered: ${input.order}\nIf this is a chain whose published nutrition you know for these items, use those numbers, set confidence "high" and say so in basis (e.g. "Chipotle's published nutrition"). Otherwise estimate a typical restaurant portion, set confidence "medium" or "low", and say it's an estimate. List each component the person ordered as its own item.` });
+  } else if (input.kind === 'label') {
+    system = `You read nutrition facts labels exactly. Copy the numbers for ONE serving as printed (calories, protein, total carbohydrate, total fat). Don't estimate. If a number isn't readable, say so in basis and set confidence "low". ${shape}`;
+    content.push(img(input.photo), { type: 'text', text: `Read this nutrition label.${input.name ? ` The product is ${input.name}.` : ''} Return one item named after the product with grams = the serving size in grams if printed.` });
+  } else {
+    content.push({ type: 'text', text: `Estimate this meal: ${input.text}` });
+  }
+  const raw = parseJson<{ error?: string; title: string; items: { name: string; grams?: number; kcal: number; p: number; c: number; f: number }[]; confidence: Confidence; basis: string; servingLabel?: string }>(await askClaude(system, content, 1200));
+  if (raw.error || !raw.items?.length) throw new Error(raw.error ? `Couldn’t estimate that: ${raw.error}` : 'Couldn’t find any food to estimate.');
+  const conf: Confidence = ['high', 'medium', 'low'].includes(raw.confidence) ? raw.confidence : 'medium';
+  return {
+    title: raw.title || raw.items[0].name,
+    items: raw.items.map((i) => ({ name: i.name, grams: i.grams && i.grams > 0 ? Math.round(i.grams) : undefined, macros: { kcal: Math.max(0, +i.kcal || 0), p: Math.max(0, +i.p || 0), c: Math.max(0, +i.c || 0), f: Math.max(0, +i.f || 0) } })),
+    confidence: input.kind === 'label' && conf !== 'low' ? 'high' : conf,
+    basis: raw.basis || (input.kind === 'label' ? 'Read from the nutrition label' : 'Estimated by Claude'),
+    servingLabel: raw.servingLabel
+  };
 }

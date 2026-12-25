@@ -10,6 +10,7 @@ import Filters from './screens/Filters';
 import Fridge from './screens/Fridge';
 import Grocery from './screens/Grocery';
 import Import from './screens/Import';
+import LogFood from './screens/LogFood';
 import RecipeView from './screens/RecipeView';
 import Scan from './screens/Scan';
 import Settings from './screens/Settings';
@@ -46,6 +47,7 @@ function Shell() {
         <Route path="/cookbook" element={<Cookbook />} />
         <Route path="/import" element={<Import />} />
         <Route path="/track" element={<Tracker />} />
+        <Route path="/log" element={<LogFood />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Discover />} />
       </Routes>

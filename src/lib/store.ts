@@ -4,9 +4,10 @@ import { buyAmount, INGREDIENTS } from '../data/ingredients';
 import { STARTER_RECIPES } from '../data/recipes';
 import type {
   Account, ActivityLog, Course, GroceryItem, Goals, InventoryItem, Location, MealLog, Member, PartnerData, Person, PricePoint,
-  Rating, Recipe, Settings, SortMode, SyncStatus
+  Rating, Recipe, SavedFood, Settings, SortMode, SyncStatus
 } from '../types';
 import { DAY, deductRecipe, learn, mergeGrocery, shoppingFor, todayStr, uid, type TasteWeights } from './core';
+import { slotFor } from './food';
 
 export const DEFAULT_EQUIPMENT: Record<string, boolean> = {
   Stovetop: true, Oven: true, Microwave: true, Blender: true, 'Air fryer': true, 'Rice cooker': true,
@@ -49,6 +50,7 @@ export interface State {
   weights: { date: string; lb: number }[];
   steps: Record<string, number>;
   activities: ActivityLog[];
+  foods: SavedFood[];
 
   // ----- actions -----
   set: (patch: Partial<State>) => void;
@@ -65,6 +67,9 @@ export interface State {
   removeGrocery: (id: string) => void;
   moveCheckedToFridge: () => number;
   logMeal: (m: Omit<MealLog, 'id'>) => void;
+  /** Adds or updates a saved food (matched by barcode, else by name) and counts a use. */
+  saveFood: (f: SavedFood) => SavedFood;
+  removeFood: (id: string) => void;
   removeMeal: (id: string) => void;
   eatLeftover: (id: string) => void;
 }
@@ -103,7 +108,7 @@ export function expiryFor(key: string | undefined, loc: Location, now = Date.now
   return days >= 365 ? undefined : now + days * DAY;
 }
 
-const ACTION_KEYS = ['set', 'swipe', 'toggleSaved', 'rate', 'addInventory', 'updateInventory', 'removeInventory', 'finishCooking', 'addToGrocery', 'planRecipe', 'toggleGrocery', 'removeGrocery', 'moveCheckedToFridge', 'logMeal', 'removeMeal', 'eatLeftover'];
+const ACTION_KEYS = ['set', 'swipe', 'toggleSaved', 'rate', 'addInventory', 'updateInventory', 'removeInventory', 'finishCooking', 'addToGrocery', 'planRecipe', 'toggleGrocery', 'removeGrocery', 'moveCheckedToFridge', 'logMeal', 'saveFood', 'removeFood', 'removeMeal', 'eatLeftover'];
 
 /** The whole app state and its actions. Used by the app's store and by tests that simulate two phones. */
 export const initState: StateCreator<State> = (set, get) => ({
@@ -134,6 +139,7 @@ export const initState: StateCreator<State> = (set, get) => ({
       weights: [],
       steps: {},
       activities: [],
+      foods: [],
 
       set: (patch) => set(patch),
 
@@ -190,7 +196,7 @@ export const initState: StateCreator<State> = (set, get) => ({
           grocery: mergeGrocery(s.grocery, groceryAdds),
           lastFridgeUpdate: { at: now, note: `after ${r.name}` },
           meals: ateServings > 0
-            ? [...s.meals, { id: uid(), date: todayStr(), name: r.name, recipeId: r.id, servings: ateServings, macros: { kcal: macrosPerServing.kcal * ateServings, p: macrosPerServing.p * ateServings, c: macrosPerServing.c * ateServings, f: macrosPerServing.f * ateServings } }]
+            ? [...s.meals, { id: uid(), date: todayStr(), name: r.name, recipeId: r.id, servings: ateServings, source: 'recipe' as const, slot: slotFor(), at: now, confidence: 'high' as const, basis: 'Calculated from the recipe’s ingredients', macros: { kcal: macrosPerServing.kcal * ateServings, p: macrosPerServing.p * ateServings, c: macrosPerServing.c * ateServings, f: macrosPerServing.f * ateServings } }]
             : s.meals
         });
         if (rating || note) get().rate(r.id, rating, note);
@@ -215,13 +221,22 @@ export const initState: StateCreator<State> = (set, get) => ({
         return checked.length;
       },
 
-      logMeal: (m) => set((s) => ({ meals: [...s.meals, { ...m, id: uid() }] })),
+      logMeal: (m) => set((s) => ({ meals: [...s.meals, { slot: slotFor(), at: Date.now(), ...m, id: uid() }] })),
+
+      saveFood: (f) => {
+        const s = get();
+        const ex = s.foods.find((x) => (f.barcode && x.barcode === f.barcode) || x.id === f.id || x.name.trim().toLowerCase() === f.name.trim().toLowerCase());
+        const saved: SavedFood = { ...(ex ?? {}), ...f, id: ex?.id ?? f.id, uses: (ex?.uses ?? 0) + 1, lastUsed: Date.now() };
+        set({ foods: ex ? s.foods.map((x) => (x.id === ex.id ? saved : x)) : [...s.foods, saved] });
+        return saved;
+      },
+      removeFood: (id) => set((s) => ({ foods: s.foods.filter((f) => f.id !== id) })),
       removeMeal: (id) => set((s) => ({ meals: s.meals.filter((m) => m.id !== id) })),
 
       eatLeftover: (id) => {
         const item = get().inventory.find((x) => x.id === id);
         if (!item?.leftoverMacros) return;
-        get().logMeal({ date: todayStr(), name: item.name, recipeId: item.leftoverOf, servings: 1, macros: item.leftoverMacros });
+        get().logMeal({ date: todayStr(), name: item.name, recipeId: item.leftoverOf, servings: 1, macros: item.leftoverMacros, source: 'leftover', confidence: 'high', basis: 'Calculated from the recipe’s ingredients' });
         set((s) => ({
           inventory: s.inventory
             .map((x) => (x.id === id ? { ...x, amount: Math.round((x.amount - 1) * 10) / 10 } : x))
