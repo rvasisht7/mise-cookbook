@@ -55,7 +55,14 @@ begin
   insert into public.items (household_id, owner, kind, id, data)
     values (tk.household_id, tk.user_id, 'health', tk.user_id || ':' || d,
             (p_day - 'weightLb' - 'weightDate') || jsonb_build_object('at', (extract(epoch from now()) * 1000)::bigint))
-    on conflict (household_id, kind, id) do update set data = excluded.data, deleted = false;
+    -- A day's totals only go up. If a run reads nothing (e.g. the phone was locked, so Health
+    -- wouldn't share data) and sends 0, keep the higher numbers already saved.
+    on conflict (household_id, kind, id) do update set deleted = false, data =
+      excluded.data || jsonb_strip_nulls(jsonb_build_object(
+        'steps', greatest((items.data->>'steps')::numeric, (excluded.data->>'steps')::numeric),
+        'activeKcal', greatest((items.data->>'activeKcal')::numeric, (excluded.data->>'activeKcal')::numeric),
+        'restingKcal', greatest((items.data->>'restingKcal')::numeric, (excluded.data->>'restingKcal')::numeric),
+        'exerciseMin', greatest((items.data->>'exerciseMin')::numeric, (excluded.data->>'exerciseMin')::numeric)));
 
   if p_day ? 'weightLb' then
     wd := coalesce(p_day->>'weightDate', d);
