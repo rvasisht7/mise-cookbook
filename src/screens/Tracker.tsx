@@ -42,9 +42,10 @@ export default function Tracker() {
   const hd = src.health[date];
   const fromHealth = hd?.steps !== undefined;
   const steps = hd?.steps ?? src.steps[date] ?? 0;
-  // Apple Watch active calories already include workouts, so don't add logged activities on top.
-  const watchBurn = hd?.activeKcal !== undefined;
-  const burned = watchBurn ? Math.round(hd!.activeKcal!) : Math.round(acts.reduce((a, x) => a + (x.kcal ?? 0), 0) + steps * 0.04);
+  // Health's active calories already include workouts, so don't add logged activities on top.
+  // A 0 on a day with real steps means the phone isn't recording calories (e.g. no watch yet): estimate instead.
+  const watchBurn = hd?.activeKcal !== undefined && (hd.activeKcal > 0 || steps < 300);
+  const burned = watchBurn ? Math.round(hd!.activeKcal!) : Math.round(acts.reduce((a, x) => a + (x.kcal ?? 0), 0) + steps * kcalPerStep(src.weights, date));
   const synced = hd?.at ? new Date(hd.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const weights = [...src.weights].sort((a, b) => a.date.localeCompare(b.date));
   const latest = weights[weights.length - 1];
@@ -121,7 +122,7 @@ export default function Tracker() {
           {watchBurn ? (
             <span className="xs muted" style={{ lineHeight: 1.4 }}>Active calories from Apple Health{hd?.restingKcal ? ` · ${hd.restingKcal.toLocaleString()} more at rest` : ''}{synced ? ` · updated ${synced}` : ''}</span>
           ) : (
-            <span className="xs muted" style={{ lineHeight: 1.4 }}>Rough estimate from activities and steps{!ro && <> · <button className="link-btn" style={{ border: 'none', background: 'none', padding: 0, color: 'var(--green)', fontWeight: 600, font: 'inherit' }} onClick={() => nav('/settings#health')}>Connect Apple Health</button></>}</span>
+            <span className="xs muted" style={{ lineHeight: 1.4 }}>Estimated from your steps{src.weights.length ? ' and weight' : ''}{acts.length ? ' and activities' : ''}{!ro && !s.settings.healthToken && <> · <button className="link-btn" style={{ border: 'none', background: 'none', padding: 0, color: 'var(--green)', fontWeight: 600, font: 'inherit' }} onClick={() => nav('/settings#health')}>Connect Apple Health</button></>}</span>
           )}
         </div>
       </div>
@@ -233,4 +234,10 @@ function GoalsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
       <button className="btn primary block" onClick={() => { s.set({ goals: { ...g, kcal: g.kcal || 2000, p: g.p || 100, c: g.c || 200, f: g.f || 65, steps: g.steps || 8000 } }); onClose(); }}>Save goals</button>
     </Sheet>
   );
+}
+
+/** Walking burns roughly 0.28 kcal per step per 1,000 lb of body weight (about 0.05 at 180 lb). */
+export function kcalPerStep(weights: { date: string; lb: number }[], date: string): number {
+  const w = [...weights].filter((x) => x.date <= date).sort((a, b) => a.date.localeCompare(b.date)).pop() ?? weights[0];
+  return w?.lb ? Math.min(0.09, Math.max(0.025, w.lb * 0.00028)) : 0.04;
 }
