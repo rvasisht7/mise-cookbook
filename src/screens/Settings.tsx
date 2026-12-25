@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { HealthCard } from '../components/HealthCard';
 import { BackHeader } from '../components/ui';
 import { signOut, syncNow } from '../lib/account';
 import { getBackend } from '../lib/backend';
@@ -74,6 +75,8 @@ export default function Settings() {
           </div>
         </section>
       )}
+
+      {s.account && <HealthCard />}
 
       {getBackend() ? (
         <section className="card">

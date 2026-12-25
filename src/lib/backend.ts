@@ -16,6 +16,8 @@ export interface Backend extends DataBackend {
   joinHousehold(code: string, displayName: string): Promise<void>;
   /** Calls a server function (claude, fetch-recipe) as the signed-in user. */
   invoke<T>(fn: string, body: unknown): Promise<T>;
+  /** The web address of a server function, for things outside the app (the Apple Health Shortcut). */
+  functionUrl(fn: string): string;
 }
 
 const env = import.meta.env as Record<string, string | undefined>;
@@ -92,6 +94,7 @@ function supabaseBackend(sb: SupabaseClient): Backend {
         });
       return () => { sb.removeChannel(ch); };
     },
+    functionUrl: (fn) => `${env.VITE_SUPABASE_URL}/functions/v1/${fn}`,
     async invoke<T>(fn: string, body: unknown) {
       const { data, error } = await sb.functions.invoke(fn, { body: body as Record<string, unknown> });
       if (error) {
@@ -136,6 +139,7 @@ function mockBackend(base: string): Backend {
       es.addEventListener('members', () => onReconnect());
       return () => es.close();
     },
-    invoke: (fn, body) => req(`/fn/${fn}`, body)
+    invoke: (fn, body) => req(`/fn/${fn}`, body),
+    functionUrl: (fn) => `${base}/fn/${fn}`
   };
 }

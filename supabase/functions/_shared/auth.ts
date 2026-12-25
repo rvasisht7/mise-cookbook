@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 export const cors = {
   'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-opus-token',
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
 
@@ -12,7 +12,7 @@ export const json = (body: unknown, status = 200) =>
 export const fail = (message: string, status: number) => json({ error: { message } }, status);
 
 /** Newer projects provide SUPABASE_PUBLISHABLE_KEYS (JSON); older ones SUPABASE_ANON_KEY. */
-function publicKey(): string {
+export function publicKey(): string {
   const legacy = Deno.env.get('SUPABASE_ANON_KEY');
   if (legacy) return legacy;
   try { return JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}').default ?? ''; } catch { return ''; }

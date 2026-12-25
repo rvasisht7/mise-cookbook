@@ -156,6 +156,20 @@ export interface PartnerData {
   steps: Record<string, number>;
   saved: string[];
   goals?: Goals;
+  health?: Record<string, HealthDay>;
+}
+
+/** One day of numbers from Apple Health, sent by the iPhone Shortcut. */
+export interface HealthDay {
+  date: string;
+  steps?: number;
+  /** Apple Watch / iPhone active calories (movement and workouts) */
+  activeKcal?: number;
+  /** calories your body burns at rest */
+  restingKcal?: number;
+  exerciseMin?: number;
+  /** when the Shortcut last sent it (ms) */
+  at?: number;
 }
 
 export type SyncStatus = 'local' | 'connecting' | 'synced' | 'saving' | 'offline' | 'error';
@@ -232,4 +246,6 @@ export interface Settings {
   weeklyBudget: number;
   maxTimeMin: number;
   maxCostPerServing: number;
+  /** your private key for the Apple Health Shortcut (stays on this phone) */
+  healthToken?: string;
 }

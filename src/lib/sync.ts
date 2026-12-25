@@ -1,4 +1,4 @@
-import type { ActivityLog, GroceryItem, Goals, InventoryItem, MealLog, PartnerData, Person, PricePoint, Rating, Recipe, SavedFood } from '../types';
+import type { ActivityLog, GroceryItem, Goals, HealthDay, InventoryItem, MealLog, PartnerData, Person, PricePoint, Rating, Recipe, SavedFood } from '../types';
 import type { State } from './store';
 
 /** One stored thing. owner null = shared with the household; otherwise belongs to that user. */
@@ -19,7 +19,7 @@ const HOUSEHOLD_SETTINGS = ['stores', 'homeStore', 'weeklyBudget', 'maxTimeMin',
 
 type Synced = Pick<State,
   'people' | 'equipment' | 'cooked' | 'myRecipes' | 'inventory' | 'grocery' | 'prices' | 'lastFridgeUpdate' | 'settings' |
-  'goals' | 'taste' | 'swipes' | 'saved' | 'ratings' | 'cookingFor' | 'cuisines' | 'meals' | 'weights' | 'steps' | 'activities' | 'foods'>;
+  'goals' | 'taste' | 'swipes' | 'saved' | 'ratings' | 'cookingFor' | 'cuisines' | 'meals' | 'weights' | 'steps' | 'activities' | 'foods' | 'health'>;
 
 interface Profile { goals: Goals; taste: State['taste']; swipes: State['swipes']; saved: string[]; cookingFor: string[]; cuisines: string[]; steps: Record<string, number> }
 
@@ -45,6 +45,7 @@ export function toRows(s: Synced, uid: string): Row[] {
   for (const w of s.weights) rows.push(mine('weight', w.date, w));
   for (const a of s.activities) rows.push(mine('activity', a.id, a));
   for (const f of s.foods ?? []) rows.push(mine('food', f.id, f));
+  for (const h of Object.values(s.health ?? {})) rows.push(mine('health', h.date, h));
   for (const [id, r] of Object.entries(s.ratings)) rows.push(mine('rating', id, { ...r, recipeId: id }));
   const profile: Profile = { goals: s.goals, taste: s.taste, swipes: s.swipes, saved: s.saved, cookingFor: s.cookingFor, cuisines: s.cuisines, steps: s.steps };
   rows.push(mine('doc', 'profile', profile));
@@ -58,9 +59,10 @@ export function fromRows(rows: Iterable<Row>, uid: string, names: Record<string,
   let equipment = base.equipment, settings = base.settings, lastFridgeUpdate = base.lastFridgeUpdate;
   const meals: MealLog[] = [], weights: { date: string; lb: number }[] = [], activities: ActivityLog[] = [], foods: SavedFood[] = [];
   const ratings: Record<string, Rating> = {};
+  const health: Record<string, HealthDay> = {};
   let profile: Profile | undefined;
   const partners: Record<string, PartnerData> = {};
-  const partner = (id: string) => (partners[id] ??= { name: names[id] ?? 'Partner', meals: [], weights: [], activities: [], ratings: {}, steps: {}, saved: [] });
+  const partner = (id: string) => (partners[id] ??= { name: names[id] ?? 'Partner', meals: [], weights: [], activities: [], ratings: {}, steps: {}, saved: [], health: {} });
 
   for (const r of rows) {
     if (r.deleted || r.data == null) continue;
@@ -84,6 +86,7 @@ export function fromRows(rows: Iterable<Row>, uid: string, names: Record<string,
         case 'weight': weights.push(d); break;
         case 'activity': activities.push(d); break;
         case 'food': foods.push(d); break;
+        case 'health': { const h = d as HealthDay; health[h.date] = h; break; }
         case 'rating': { const { recipeId, ...rest } = d as Rating & { recipeId: string }; ratings[recipeId] = rest; break; }
         case 'doc': if (r.id.endsWith(':profile')) profile = d;
       }
@@ -93,6 +96,7 @@ export function fromRows(rows: Iterable<Row>, uid: string, names: Record<string,
         case 'meal': p.meals.push(d); break;
         case 'weight': p.weights.push(d); break;
         case 'activity': p.activities.push(d); break;
+        case 'health': { const h = d as HealthDay; (p.health ??= {})[h.date] = h; break; }
         case 'rating': { const { recipeId, ...rest } = d as Rating & { recipeId: string }; p.ratings[recipeId] = rest; break; }
         case 'doc': if (r.id.endsWith(':profile')) { const pr = d as Profile; p.goals = pr.goals; p.steps = pr.steps ?? {}; p.saved = pr.saved ?? []; }
       }
@@ -113,6 +117,7 @@ export function fromRows(rows: Iterable<Row>, uid: string, names: Record<string,
     weights: weights.sort((a, b) => a.date.localeCompare(b.date)),
     activities, ratings,
     foods: foods.sort((a, b) => b.lastUsed - a.lastUsed),
+    health,
     ...(profile ? { goals: profile.goals ?? base.goals, taste: profile.taste ?? {}, swipes: profile.swipes ?? {}, saved: profile.saved ?? [], cookingFor: profile.cookingFor ?? [], cuisines: profile.cuisines ?? [], steps: profile.steps ?? {} } : {}),
     partners
   };

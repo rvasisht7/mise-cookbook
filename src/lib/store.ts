@@ -4,8 +4,7 @@ import { buyAmount, INGREDIENTS } from '../data/ingredients';
 import { STARTER_RECIPES } from '../data/recipes';
 import type {
   Account, ActivityLog, Course, GroceryItem, Goals, InventoryItem, Location, MealLog, Member, PartnerData, Person, PricePoint,
-  Rating, Recipe, SavedFood, Settings, SortMode, SyncStatus
-} from '../types';
+  Rating, Recipe, SavedFood, Settings, SortMode, SyncStatus, HealthDay } from '../types';
 import { DAY, deductRecipe, learn, mergeGrocery, shoppingFor, todayStr, uid, type TasteWeights } from './core';
 import { slotFor } from './food';
 
@@ -51,6 +50,7 @@ export interface State {
   steps: Record<string, number>;
   activities: ActivityLog[];
   foods: SavedFood[];
+  health: Record<string, HealthDay>;
 
   // ----- actions -----
   set: (patch: Partial<State>) => void;
@@ -140,6 +140,7 @@ export const initState: StateCreator<State> = (set, get) => ({
       steps: {},
       activities: [],
       foods: [],
+      health: {},
 
       set: (patch) => set(patch),
 

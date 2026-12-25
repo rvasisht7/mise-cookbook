@@ -31,16 +31,21 @@ export default function Tracker() {
   const partner = viewing === 'me' ? null : s.partners[viewing];
   const ro = !!partner; // the other person's data is view-only
   const src = partner
-    ? { meals: partner.meals, goals: partner.goals ?? s.goals, activities: partner.activities, steps: partner.steps, weights: partner.weights }
-    : { meals: s.meals, goals: s.goals, activities: s.activities, steps: s.steps, weights: s.weights };
+    ? { meals: partner.meals, goals: partner.goals ?? s.goals, activities: partner.activities, steps: partner.steps, weights: partner.weights, health: partner.health ?? {} }
+    : { meals: s.meals, goals: s.goals, activities: s.activities, steps: s.steps, weights: s.weights, health: s.health ?? {} };
   const partnerIds = Object.keys(s.partners);
 
   const meals = src.meals.filter((m) => m.date === date);
   const eaten = roundMacros(meals.reduce((a, m) => addMacros(a, m.macros), ZERO));
   const g = src.goals;
   const acts = src.activities.filter((a) => a.date === date);
-  const steps = src.steps[date] ?? 0;
-  const burned = Math.round(acts.reduce((a, x) => a + (x.kcal ?? 0), 0) + steps * 0.04);
+  const hd = src.health[date];
+  const fromHealth = hd?.steps !== undefined;
+  const steps = hd?.steps ?? src.steps[date] ?? 0;
+  // Apple Watch active calories already include workouts, so don't add logged activities on top.
+  const watchBurn = hd?.activeKcal !== undefined;
+  const burned = watchBurn ? Math.round(hd!.activeKcal!) : Math.round(acts.reduce((a, x) => a + (x.kcal ?? 0), 0) + steps * 0.04);
+  const synced = hd?.at ? new Date(hd.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const weights = [...src.weights].sort((a, b) => a.date.localeCompare(b.date));
   const latest = weights[weights.length - 1];
   const monthAgo = weights.find((w) => w.date >= shift(todayStr(), -30));
@@ -104,16 +109,20 @@ export default function Tracker() {
       </div>
 
       <div className="grid2">
-        <button className="card" style={{ border: 'none', textAlign: 'left', gap: 8 }} disabled={ro} onClick={() => setSheet('steps')}>
+        <button className="card" style={{ border: 'none', textAlign: 'left', gap: 8 }} disabled={ro || fromHealth} onClick={() => setSheet('steps')}>
           <span className="small muted" style={{ fontWeight: 600 }}>Steps</span>
           <span className="display" style={{ fontSize: 26 }}>{steps.toLocaleString()}</span>
           <Bar pct={(steps / g.steps) * 100} />
-          <span className="xs muted">Goal {g.steps.toLocaleString()}{ro ? '' : ' · tap to update'}</span>
+          <span className="xs muted">Goal {g.steps.toLocaleString()}{fromHealth ? ' · Apple Health' : ro ? '' : ' · tap to update'}</span>
         </button>
         <div className="card" style={{ gap: 8 }}>
           <span className="small muted" style={{ fontWeight: 600 }}>Burned</span>
           <span className="display" style={{ fontSize: 26 }}>{burned} kcal</span>
-          <span className="xs muted" style={{ lineHeight: 1.4 }}>Rough estimate from activities and steps</span>
+          {watchBurn ? (
+            <span className="xs muted" style={{ lineHeight: 1.4 }}>Active calories from Apple Health{hd?.restingKcal ? ` · ${hd.restingKcal.toLocaleString()} more at rest` : ''}{synced ? ` · updated ${synced}` : ''}</span>
+          ) : (
+            <span className="xs muted" style={{ lineHeight: 1.4 }}>Rough estimate from activities and steps{!ro && <> · <button className="link-btn" style={{ border: 'none', background: 'none', padding: 0, color: 'var(--green)', fontWeight: 600, font: 'inherit' }} onClick={() => nav('/settings#health')}>Connect Apple Health</button></>}</span>
+          )}
         </div>
       </div>
 

@@ -95,3 +95,9 @@ If a reel won't import from its link (private posts, or the caption has no recip
 - **"This account isn’t allowed to use the server":** the email isn't in `ALLOWED_EMAILS`.
 - **The functions job fails:** check that `SUPABASE_ACCESS_TOKEN` is a **Secret** and `SUPABASE_PROJECT_ID` a **Variable**, and that the token hasn't expired.
 - **Want to test without Supabase?** `npm run mock-server` in one Terminal tab, then `VITE_MOCK_SERVER=http://localhost:8787 npm run dev` in another. Open it in two different browsers to act as two people.
+
+## Apple Health (steps and Apple Watch calories)
+
+1. Supabase → SQL Editor → New query → paste all of `supabase/migrations/20261224000000_health.sql` → Run. (One time. Safe to re-run.)
+2. Push to GitHub. The workflow deploys the new `health` function.
+3. On each phone: Opus → Settings → Apple Health → Connect Apple Health, then follow the Shortcut steps shown there. Each person makes their own Shortcut with their own key.

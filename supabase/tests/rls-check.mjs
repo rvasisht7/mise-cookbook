@@ -14,6 +14,7 @@ await db.exec(`
 await db.exec(fs.readFileSync(new URL('../migrations/20261215000000_mise.sql', import.meta.url), 'utf8'));
 // run twice: the migration must be safe to re-run
 await db.exec(fs.readFileSync(new URL('../migrations/20261215000000_mise.sql', import.meta.url), 'utf8'));
+for (let i = 0; i < 2; i++) await db.exec(fs.readFileSync(new URL('../migrations/20261224000000_health.sql', import.meta.url), 'utf8'));
 await db.exec(`grant select, insert, update, delete on all tables in schema public to authenticated;`);
 
 const RIT = '11111111-1111-1111-1111-111111111111', PAR = '22222222-2222-2222-2222-222222222222', STRANGER = '33333333-3333-3333-3333-333333333333';
@@ -60,6 +61,27 @@ for (let n = 4; n <= 6; n++) await db.query(`insert into auth.users values ($1)`
 await as('44444444-4444-4444-4444-444444444444', `select * from join_household($1, 'Three')`, [h.invite_code]);
 await as('44444445-4444-4444-4444-444444444444', `select * from join_household($1, 'Four')`, [h.invite_code]);
 await throws('fifth member is refused', () => as('44444446-4444-4444-4444-444444444444', `select * from join_household($1, 'Five')`, [h.invite_code]), 'full');
+// Apple Health sync
+const anon = async (sql, params = []) => { await db.exec('reset role; set role anon'); try { return (await db.query(sql, params)).rows; } finally { await db.exec('reset role'); } };
+const [{ create_health_token: tok }] = await as(RIT, `select create_health_token()`);
+ok('health key is long and random', /^opus_[0-9a-f]{64}$/.test(tok));
+ok('health key itself is never stored', (await db.query(`select * from health_tokens where token_hash = $1`, [tok])).rows.length === 0);
+ok('nobody can read health keys through the API', (await as(RIT, `select * from health_tokens`)).length === 0);
+await anon(`select health_ingest($1, $2)`, [tok, JSON.stringify({ date: '2026-12-24', steps: 8234, activeKcal: 512, weightLb: 181.4, weightDate: '2026-12-23' })]);
+const hrow = await as(PAR, `select owner, data from items where kind='health'`);
+ok('Shortcut writes the day as Ritvik’s own item', hrow.length === 1 && hrow[0].owner === RIT && hrow[0].data.steps === 8234 && !('weightLb' in hrow[0].data) && hrow[0].data.at > 0);
+const wrow = await as(RIT, `select id, data from items where kind='weight'`);
+ok('weight goes on the day it was measured', wrow.length === 1 && wrow[0].id === `${RIT}:2026-12-23` && Number(wrow[0].data.lb) === 181.4);
+await anon(`select health_ingest($1, $2)`, [tok, JSON.stringify({ date: '2026-12-24', steps: 9100, activeKcal: 600 })]);
+ok('later syncs update the same day', (await as(RIT, `select data from items where kind='health'`))[0].data.steps === 9100);
+await throws('wrong health key is rejected', () => anon(`select health_ingest('opus_nope', '{"date":"2026-12-24"}')`), 'Unknown');
+await throws('bad date is rejected', () => anon(`select health_ingest($1, '{"date":"yesterday"}')`, [tok]), 'Bad date');
+await throws('anonymous users cannot make health keys', () => anon(`select create_health_token()`), 'permission denied');
+const [{ create_health_token: tok2 }] = await as(RIT, `select create_health_token()`);
+await throws('making a new key retires the old one', () => anon(`select health_ingest($1, '{"date":"2026-12-24"}')`, [tok]), 'Unknown');
+await as(RIT, `select revoke_health_token()`);
+await throws('turning sync off retires the key', () => anon(`select health_ingest($1, '{"date":"2026-12-24"}')`, [tok2]), 'Unknown');
+
 ok('realtime publication includes items', (await db.query(`select * from pg_publication_tables where pubname='supabase_realtime' and tablename='items'`)).rows.length === 1);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

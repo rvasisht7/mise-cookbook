@@ -5,6 +5,7 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 
 const PORT = Number(process.env.PORT ?? 8787);
+const healthTokens = new Map();
 const users = new Map(); // email -> { id, email, password, token }
 const byToken = new Map();
 const households = new Map(); // id -> { id, name, invite_code }
@@ -53,6 +54,18 @@ http.createServer(async (req, res) => {
       else if (!u || u.password !== password) return send(res, 400, { error: { message: 'Wrong email or password.' } });
       return send(res, 200, { token: u.token });
     }
+    if (p === '/fn/health' && req.headers['x-opus-token']) {
+      const owner = healthTokens.get(req.headers['x-opus-token']);
+      if (!owner) return send(res, 401, { error: { message: 'That Opus health key isn’t valid anymore.' } });
+      const b = await body(req);
+      const hh = membership(owner).household_id;
+      const map = items.get(hh) ?? new Map(); items.set(hh, map);
+      const put = (kind, id, data) => { const row = { kind, id: `${owner}:${id}`, owner, data, deleted: false, updated_by: null, updated_at: new Date().toISOString() }; map.set(`${kind}/${row.id}`, row); broadcast(hh, 'row', row); };
+      const day = { date: b.date, steps: b.steps, activeKcal: b.activeKcal, restingKcal: b.restingKcal, at: Date.now() };
+      put('health', b.date, day);
+      if (b.weight) put('weight', b.weightDate ?? b.date, { date: b.weightDate ?? b.date, lb: Number(b.weight) });
+      return send(res, 200, { ok: true, saved: day });
+    }
     if (!me) return send(res, 401, { error: { message: 'Sign in first.' } });
     if (p === '/me') return send(res, 200, { userId: me.id, email: me.email });
     if (p === '/membership') {
@@ -98,6 +111,14 @@ http.createServer(async (req, res) => {
       const b = await body(req);
       const out = claudeReply(String(b.system ?? ''), b.messages?.[0]?.content);
       return send(res, 200, { content: [{ type: 'text', text: out ? JSON.stringify(out) : 'ready' }] });
+    }
+    if (p === '/fn/health') {
+      const b = await body(req);
+      for (const [t, u] of healthTokens) if (u === me.id) healthTokens.delete(t);
+      if (b.action === 'revoke') return send(res, 200, { ok: true });
+      const t = 'opus_' + randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '');
+      healthTokens.set(t, me.id);
+      return send(res, 200, { token: t });
     }
     if (p === '/fn/food-lookup') {
       const { barcode } = await body(req);
